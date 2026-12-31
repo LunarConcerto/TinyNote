@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
@@ -69,6 +70,82 @@ class Program
         field.RaiseEvent(key);
         Require(key.Handled == handled, $"{input} handled={handled}");
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint SendMessage(nint hwnd, int msg, nint wparam, nint lparam);
+
+    static void CheckHotkeys(string root)
+    {
+        using var store = new Store(Path.Combine(root, "Keys"));
+        using var otherStore = new Store(Path.Combine(root, "Busy"));
+        using var other = new Hotkeys(otherStore, _ => { });
+        var mods = ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift;
+        var chord = new KeyChord(mods, Key.F9);
+        var busy = new KeyChord(mods, Key.F10);
+        Shortcut? invoked = null;
+        using (var keys = new Hotkeys(store, action => invoked = action))
+        {
+            Require(keys.Assign(Shortcut.Note, new KeyChord(ModifierKeys.None, Key.A)) != null, "reject plain keys");
+            Require(keys.Assign(Shortcut.Note, chord) == null, "register global shortcut");
+            Require(keys.Assign(Shortcut.Todo, chord) != null, "reject duplicate");
+            Require(other.Assign(Shortcut.Board, busy) == null && keys.Assign(Shortcut.Note, busy) != null &&
+                keys.Binding(Shortcut.Note) == chord, "keep previous shortcut on OS conflict");
+            var source = (System.Windows.Interop.HwndSource)typeof(Hotkeys)
+                .GetField("source", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(keys)!;
+            SendMessage(source.Handle, 0x312, 1, 0);
+            Require(invoked == Shortcut.Note, "dispatch registered action");
+            invoked = null;
+            KeyChord? recorded = null;
+            keys.Recording = value => recorded = value;
+            SendMessage(source.Handle, 0x312, 1, 0);
+            Require(invoked == null && recorded == chord, "record without invoking");
+        }
+        using var restored = new Hotkeys(store, _ => { });
+        Require(restored.Binding(Shortcut.Note) == chord && !restored.Unavailable(Shortcut.Note), "restore binding");
+        Require(restored.Assign(Shortcut.Note, null) == null && other.Assign(Shortcut.Todo, chord) == null, "clear and release binding");
+    }
+
+    static IEnumerable<T> Controls<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Controls<T>(child)) yield return nested;
+        }
+    }
+
+    static void CheckSettings(SettingsWindow settings, WindowManager manager)
+    {
+        Require(settings.Nav.Items.Count == 5, "settings navigation");
+        for (int i = 0; i < 5; i++)
+        {
+            settings.Nav.SelectedIndex = i;
+            Pump();
+            settings.UpdateLayout();
+            Require(settings.Body.Content is StackPanel && settings.Heading.Text.Length > 0, $"settings page {i}");
+            if (i == 1)
+            {
+                var picker = Controls<ComboBox>(settings.Body).Single();
+                Require(picker.Text == "Todo 1", "selected name in appearance picker");
+                picker.IsDropDownOpen = true;
+                Pump();
+                var option = (ComboBoxItem)picker.ItemContainerGenerator.ContainerFromIndex(0);
+                Require(Controls<TextBlock>(option).Any(t => t.Text == "记事本 1"), "sticker names in dropdown");
+                picker.IsDropDownOpen = false;
+            }
+            if (i == 3)
+            {
+                var record = Controls<Button>(settings.Body).First();
+                record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(manager.Hotkeys.Recording != null, "shortcut capture started");
+                manager.Hotkeys.Recording!(new KeyChord(ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt, Key.F9));
+                Require(manager.Hotkeys.Binding(Shortcut.Note)?.Key == Key.F9 && manager.Hotkeys.Recording == null, "shortcut capture saved");
+                Controls<Button>(settings.Body).Skip(1).First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(manager.Hotkeys.Binding(Shortcut.Note) == null, "shortcut cleared from settings");
+                Pump();
+            }
+        }
+    }
     [STAThread]
     static int Main()
     {
@@ -102,8 +179,9 @@ class Program
             Require(!ArchiveService.Check(todo, now.AddHours(26), delay), "archive once");
             ArchiveService.SetDone(task, false, now);
             Require(task.Completed == null && task.Archived == null, "restore");
+            CheckHotkeys(scratch.FullName);
             using var store = new Store(scratch.FullName);
-            var manager = new WindowManager(store);
+            using var manager = new WindowManager(store);
             StickerWindow Find(Kind k) => app.Windows.OfType<StickerWindow>().Single(w => w.Title.StartsWith(WindowManager.Label(k)));
             manager.Start(); Pump();
             var note = Find(Kind.Note);
@@ -172,6 +250,8 @@ class Program
             item.Completed = now.AddDays(-2);
             manager.Settings(manager.Notes.Last()); Pump(); manager.Check();
             Require(app.Windows.OfType<SettingsWindow>().Count() == 1, "single settings window");
+            var settings = app.Windows.OfType<SettingsWindow>().Single();
+            Require(settings.Nav.SelectedIndex == 1, "open selected sticker appearance");
             var todoNote = manager.Notes.Last();
             todoNote.Pinned = false; todoNote.Color = "#FFE4E9";
             manager.ApplyAppearance(todoNote); Pump();
@@ -185,6 +265,7 @@ class Program
                 .Select(t => t.Text).SequenceEqual(new[] { "任务", "第二项", "第三项" }),
                 "delete middle row without changing archived records");
             manager.Create(Kind.Board); Pump();
+            CheckSettings(settings, manager);
             var board = Find(Kind.Board); MenuAction(board, "选择");
             var canvas = Get<InkCanvas>(board, "board");
             Require(canvas.EditingMode == InkCanvasEditingMode.Select, "board tool from menu");
@@ -192,7 +273,7 @@ class Program
             Edit(board, false);
             Require(store.Load<Sticker>("notes").Single(s => s.Kind == Kind.Board).Ink.Length > 0, "ink save");
             foreach (Window w in app.Windows.Cast<Window>().ToList()) w.Close();
-            var restored = new WindowManager(store);
+            using var restored = new WindowManager(store);
             restored.Start(); Pump();
             Require(app.Windows.Count == 3 && Get<InkCanvas>(Find(Kind.Board), "board").Strokes.Count == 1, "restart three windows");
             foreach (Window w in app.Windows.Cast<Window>().ToList()) w.Close();

@@ -70,6 +70,7 @@ public partial class App : Application
         timer?.Stop();
         tray?.Dispose();
         trayIcon?.Dispose();
+        manager?.Dispose();
         manager?.Store.Dispose();
         instance.Dispose();
         base.OnExit(e);

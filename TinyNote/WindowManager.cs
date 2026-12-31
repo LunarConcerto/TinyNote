@@ -1,15 +1,30 @@
 namespace TinyNote;
 
-sealed class WindowManager(Store store)
+sealed class WindowManager(Store store) : IDisposable
 {
     public Store Store => store;
     public List<Sticker> Notes { get; } = store.Load<Sticker>("notes").ToList();
     public double Hours { get; private set; } = store.Load<double>("settings").DefaultIfEmpty(24).First();
     readonly Dictionary<Guid, StickerWindow> windows = [];
     SettingsWindow? settings;
+    Hotkeys? hotkeys;
+    public Hotkeys Hotkeys => hotkeys ??= new Hotkeys(store, RunShortcut);
+    public bool IsOpen(Sticker note) => windows.ContainsKey(note.Id);
+    public void Dispose() => hotkeys?.Dispose();
+    void RunShortcut(Shortcut action)
+    {
+        switch (action)
+        {
+            case Shortcut.Note: Create(Kind.Note); break;
+            case Shortcut.Todo: Create(Kind.Todo); break;
+            case Shortcut.Board: Create(Kind.Board); break;
+            case Shortcut.Settings: Settings(); break;
+        }
+    }
     public static string Label(Kind k) => k switch { Kind.Note => "记事本", Kind.Board => "绘图板", _ => "Todo" };
     public void Start()
     {
+        _ = Hotkeys;
         Check();
         foreach (var note in Notes)
             if (store.Position(note.Id)?.Visible != false) Open(note);
@@ -35,8 +50,9 @@ sealed class WindowManager(Store store)
         if (windows.TryGetValue(note.Id, out var existing)) { existing.Activate(); return; }
         var window = new StickerWindow(this, note, fallback);
         windows.Add(note.Id, window);
-        window.Closed += (_, _) => windows.Remove(note.Id);
+        window.Closed += (_, _) => { windows.Remove(note.Id); settings?.RefreshNotes(); };
         window.Show();
+        settings?.RefreshNotes();
     }
     public void ApplyAppearance(Sticker note)
     {
@@ -53,7 +69,7 @@ sealed class WindowManager(Store store)
             settings.Show();
         }
         if (selected != null) settings.SelectSticker(selected);
-        settings.WindowState = WindowState.Normal;
+        if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
         settings.Activate();
     }
     public void SetHours(double hours)

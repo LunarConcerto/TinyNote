@@ -1,117 +1,36 @@
+using System.Windows.Automation;
 using static TinyNote.Ui;
 namespace TinyNote;
 
-sealed class SettingsWindow : Window
+internal sealed partial class SettingsWindow
 {
-    readonly WindowManager manager;
-    readonly StackPanel notes = new(), archive = new();
-    readonly ComboBox source = new() { MinWidth = 126, Margin = new Thickness(4) };
-    readonly TabControl tabs = new() { Padding = new Thickness(12), BorderThickness = new Thickness(0) };
-    readonly ComboBox stickerPicker = new() { DisplayMemberPath = nameof(Sticker.Name), Padding = new Thickness(8) };
-    readonly StackPanel appearance = new();
-    readonly TextBox query = Field();
-    public SettingsWindow(WindowManager manager)
+    StackPanel Management()
     {
-        this.manager = manager;
-        Title = "TinyNote  ·  设置中心";
-        Width = 540; Height = 560; MinWidth = 440; MinHeight = 350;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Paint("#F3F7F6");
-        var panel = new DockPanel { Margin = new Thickness(22) };
-        Content = panel;
-        void Add(UIElement e) { DockPanel.SetDock(e, Dock.Top); panel.Children.Add(e); }
-        Add(Text("设置中心", 23));
-        var row = Row();
-        row.Margin = new Thickness(0, 14, 0, 14);
-        row.Children.Add(Text("完成后"));
-        var hours = Field(manager.Hours.ToString());
-        hours.Width = 70; hours.Background = Brushes.White;
-        row.Children.Add(hours);
-        row.Children.Add(Text("小时自动归档"));
-        row.Children.Add(Button("应用", () =>
-        {
-            if (double.TryParse(hours.Text, out var n) && n >= .01 && n <= 87600)
-            {
-                manager.SetHours(n);
-                hours.Text = manager.Hours.ToString();
-                hours.SelectAll();
-            }
-            else MessageBox.Show(this, "请输入 0.01 到 87600 之间的小时数。");
-        }));
-        Add(row);
-        panel.Children.Add(tabs);
-        tabs.Items.Add(new TabItem { Header = "  贴纸管理  ", Content = new ScrollViewer { Content = notes } });
-        var options = new StackPanel { Margin = new Thickness(8) };
-        options.Children.Add(Text("选择贴纸"));
-        options.Children.Add(stickerPicker);
-        options.Children.Add(appearance);
-        stickerPicker.SelectionChanged += (_, _) => ShowAppearance();
-        tabs.Items.Add(new TabItem { Header = "  贴纸外观  ", Content = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
-        var body = new DockPanel();
-        tabs.Items.Add(new TabItem { Header = "  归档记录  ", Content = body });
-        var filter = new DockPanel();
-        DockPanel.SetDock(filter, Dock.Top); body.Children.Add(filter);
-        filter.Children.Add(Text("搜索")); filter.Children.Add(source);
-        query.Background = Paint("#F3F7F6");
-        filter.Children.Add(query);
-        body.Children.Add(new ScrollViewer { Content = archive });
-        query.TextChanged += (_, _) => Filter();
-        source.SelectionChanged += (_, _) => Filter();
-        RefreshLists();
+        var create = Actions(Enum.GetValues<Kind>().Select(kind =>
+            ActionButton("＋ " + WindowManager.Label(kind), () => manager.Create(kind))).ToArray());
+        var page = new StackPanel();
+        page.Children.Add(Card(Setting("新建贴纸", create)));
+        page.Children.Add(Section("我的贴纸"));
+        page.Children.Add(Card(notes));
+        return page;
     }
-    public void SelectSticker(Sticker note)
+
+    public void RefreshNotes()
     {
-        stickerPicker.SelectedItem = note;
-        tabs.SelectedIndex = 1;
-    }
-    void ShowAppearance()
-    {
-        appearance.Children.Clear();
-        if (stickerPicker.SelectedItem is not Sticker note) return;
-        void Toggle(string label, bool value, Action<bool> apply)
+        notes.Children.Clear();
+        foreach (var note in manager.Notes)
         {
-            var box = new CheckBox { Content = label, IsChecked = value, Margin = new Thickness(5, 12, 5, 4) };
-            box.Click += (_, _) =>
+            var icon = note.Kind switch
             {
-                apply(box.IsChecked == true);
-                manager.ApplyAppearance(note);
-                Activate();
+                Kind.Note => Symbol("\uE70B", "#FFCF73", "#473B2B"),
+                Kind.Todo => Symbol("\uE73A", "#76DABB", "#203F3D"),
+                _ => Symbol("\uED63", "#93B6FF", "#283954")
             };
-            appearance.Children.Add(box);
+            var open = manager.IsOpen(note);
+            var actions = Actions(ActionButton("外观", () => SelectSticker(note)),
+                ActionButton(open ? "定位" : "打开", () => manager.Open(note)));
+            notes.Children.Add(Setting(note.Name, actions, open ? "已显示" : "已收起", notes.Children.Count != 0, icon));
         }
-        Toggle("始终置顶", note.Pinned, v => note.Pinned = v);
-        Toggle("毛玻璃背景", note.Blur, v => note.Blur = v);
-        appearance.Children.Add(Text("背景颜色"));
-        var palette = new WrapPanel();
-        foreach (var (name, color) in new[] { ("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"),
-            ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7") })
-        {
-            var swatch = new RadioButton
-            {
-                Content = new Border
-                {
-                    Background = Paint(color),
-                    CornerRadius = new CornerRadius(4),
-                    Child = Text(name, 12)
-                },
-                IsChecked = note.Color == color,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(3)
-            };
-            swatch.Checked += (_, _) => { note.Color = color; manager.ApplyAppearance(note); };
-            palette.Children.Add(swatch);
-        }
-        appearance.Children.Add(palette);
-        var opacity = Text($"背景不透明度  {note.Opacity:P0}");
-        appearance.Children.Add(opacity);
-        var slider = new Slider { Minimum = .08, Maximum = 1, Value = note.Opacity, Margin = new Thickness(4, 8, 4, 0) };
-        slider.ValueChanged += (_, _) =>
-        {
-            note.Opacity = slider.Value;
-            opacity.Text = $"背景不透明度  {note.Opacity:P0}";
-            manager.ApplyAppearance(note);
-        };
-        appearance.Children.Add(slider);
     }
 
     public void RefreshLists()
@@ -119,22 +38,123 @@ sealed class SettingsWindow : Window
         var previous = stickerPicker.SelectedItem as Sticker;
         stickerPicker.ItemsSource = manager.Notes.ToArray();
         stickerPicker.SelectedItem = previous ?? manager.Notes.FirstOrDefault();
-        notes.Children.Clear();
-        var index = source.SelectedIndex;
-        source.Items.Clear(); source.Items.Add("全部贴纸");
-        foreach (var s in manager.Notes)
-        {
-            if (s.Kind == Kind.Todo) source.Items.Add(s.Name);
-            var row = new DockPanel();
-            var open = Button("打开", () => manager.Open(s));
-            DockPanel.SetDock(open, Dock.Right);
-            var style = Button("外观", () => SelectSticker(s));
-            DockPanel.SetDock(style, Dock.Right);
-            row.Children.Add(open); row.Children.Add(style); row.Children.Add(Text(s.Name));
-            notes.Children.Add(row);
-        }
+        RefreshNotes();
+        int index = source.SelectedIndex;
+        source.Items.Clear();
+        source.Items.Add("全部贴纸");
+        foreach (var note in manager.Notes.Where(n => n.Kind == Kind.Todo)) source.Items.Add(note.Name);
         source.SelectedIndex = Math.Clamp(index, 0, source.Items.Count - 1);
         Filter();
+    }
+
+    StackPanel Appearance()
+    {
+        var page = new StackPanel();
+        stickerPicker.SelectionChanged += (_, _) => ShowAppearance();
+        AutomationProperties.SetName(stickerPicker, "选择贴纸");
+        page.Children.Add(Card(Setting("选择贴纸", stickerPicker, "修改仅应用于当前贴纸")));
+        page.Children.Add(Section("窗口与背景"));
+        page.Children.Add(Card(appearance));
+        return page;
+    }
+    public void SelectSticker(Sticker note)
+    {
+        stickerPicker.SelectedItem = note;
+        Nav.SelectedIndex = (int)Page.Appearance;
+    }
+
+    void ShowAppearance()
+    {
+        appearance.Children.Clear();
+        if (stickerPicker.SelectedItem is not Sticker note) return;
+        void Toggle(string label, bool value, Action<bool> apply)
+        {
+            var box = new CheckBox { IsChecked = value };
+            AutomationProperties.SetName(box, label);
+            box.Click += (_, _) =>
+            {
+                apply(box.IsChecked == true);
+                manager.ApplyAppearance(note);
+                Activate();
+            };
+            appearance.Children.Add(Setting(label, box, divider: appearance.Children.Count > 0));
+        }
+        Toggle("始终置顶", note.Pinned, v => note.Pinned = v);
+        Toggle("毛玻璃背景", note.Blur, v => note.Blur = v);
+        var palette = Row();
+        foreach (var (name, color) in new[] { ("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"),
+            ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7") })
+        {
+            var swatch = new RadioButton
+            {
+                Background = Paint(color),
+                IsChecked = note.Color == color,
+                Style = (Style)FindResource("Swatch"),
+                ToolTip = name
+            };
+            AutomationProperties.SetName(swatch, name);
+            swatch.Checked += (_, _) => { note.Color = color; manager.ApplyAppearance(note); };
+            palette.Children.Add(swatch);
+        }
+        appearance.Children.Add(Setting("背景颜色", palette, divider: true));
+        var percent = Label($"{note.Opacity:P0}");
+        percent.Width = 48;
+        percent.TextAlignment = TextAlignment.Right;
+        var slider = new Slider
+        {
+            Minimum = .08,
+            Maximum = 1,
+            Value = note.Opacity,
+            Width = 164,
+            IsMoveToPointEnabled = true,
+            SmallChange = .01
+        };
+        AutomationProperties.SetName(slider, "背景不透明度");
+        slider.ValueChanged += (_, _) =>
+        {
+            note.Opacity = slider.Value;
+            percent.Text = $"{note.Opacity:P0}";
+            manager.ApplyAppearance(note);
+        };
+        appearance.Children.Add(Setting("背景不透明度", Actions(slider, percent), divider: true));
+    }
+
+    StackPanel ArchivePage()
+    {
+        var hours = new TextBox { Text = manager.Hours.ToString(), Width = 78 };
+        AutomationProperties.SetName(hours, "自动归档等待小时数");
+        var status = Label("", 12, "#89B9FF");
+        status.Visibility = Visibility.Collapsed;
+        status.Margin = new Thickness(0, 0, 0, 12);
+        void Apply()
+        {
+            status.Visibility = Visibility.Visible;
+            if (!double.TryParse(hours.Text, out var n) || !(n >= .01 && n <= 87600))
+            {
+                status.Text = "请输入 0.01 到 87600 之间的小时数";
+                hours.SelectAll();
+                return;
+            }
+            manager.SetHours(n);
+            status.Text = "已保存";
+        }
+        hours.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
+        hours.TextChanged += (_, _) => status.Visibility = Visibility.Collapsed;
+        var page = new StackPanel();
+        page.Children.Add(Card(Setting("自动归档", Actions(hours, Label("小时"), ActionButton("应用", Apply, true)), "从勾选完成时开始计时"), status));
+        page.Children.Add(Section("已归档的待办"));
+        var filter = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        DockPanel.SetDock(source, Dock.Right);
+        filter.Children.Add(source);
+        filter.Children.Add(Label("搜索"));
+        query.Margin = new Thickness(12, 0, 12, 0);
+        AutomationProperties.SetName(query, "搜索归档记录");
+        filter.Children.Add(query);
+        query.TextChanged += (_, _) => Filter();
+        source.SelectionChanged += (_, _) => Filter();
+        page.Children.Add(filter);
+        page.Children.Add(Card(archive));
+        return page;
     }
     void Filter()
     {
@@ -149,19 +169,19 @@ sealed class SettingsWindow : Window
                       select (s, t);
         foreach (var (s, t) in results)
         {
-            var row = new DockPanel();
-            var restore = Button("恢复", () =>
+            var restore = ActionButton("恢复", () =>
             {
                 ArchiveService.SetDone(t, false, DateTimeOffset.UtcNow);
                 manager.TasksChanged(s);
             });
-            DockPanel.SetDock(restore, Dock.Right);
-            row.Children.Add(restore);
-            var label = Text($"{t.Text}\n{s.Name}   ·   {t.Archived?.LocalDateTime:g}");
-            label.TextWrapping = TextWrapping.Wrap;
-            row.Children.Add(label);
-            archive.Children.Add(row);
+            archive.Children.Add(Setting(t.Text, restore, $"{s.Name}   ·   {t.Archived?.LocalDateTime:g}", archive.Children.Count != 0));
         }
-        if (archive.Children.Count == 0) archive.Children.Add(Text("暂无匹配的归档记录"));
+        if (archive.Children.Count == 0)
+        {
+            var empty = Label("暂无匹配的归档记录", 14, "#ABB0BC");
+            empty.HorizontalAlignment = HorizontalAlignment.Center;
+            empty.Margin = new Thickness(0, 36, 0, 36);
+            archive.Children.Add(empty);
+        }
     }
 }

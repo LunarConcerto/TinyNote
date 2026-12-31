@@ -17,6 +17,7 @@ sealed class Store : IDisposable
         cmd.CommandText = """
             CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER);
             CREATE TABLE IF NOT EXISTS layouts(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS hotkeys(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             """;
         cmd.ExecuteNonQuery();
