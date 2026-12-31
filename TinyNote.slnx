@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TinyNote.Tests/TinyNote.Tests.csproj" />
+  <Project Path="TinyNote/TinyNote.csproj" />
+</Solution>
