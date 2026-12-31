@@ -1,4 +1,4 @@
-# TinyNote
+# <img src="TinyNote/TinyNote.svg" width="48" height="48" align="center" alt=""> TinyNote
 
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](#运行环境)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)

@@ -20,6 +20,7 @@ public partial class App : Application
     }
     internal Forms.ContextMenuStrip Menu => tray!.ContextMenuStrip!;
     Forms.NotifyIcon? tray;
+    System.Drawing.Icon? trayIcon;
     WindowManager? manager;
     DispatcherTimer? timer;
     protected override void OnStartup(StartupEventArgs e)
@@ -43,11 +44,14 @@ public partial class App : Application
         menu.Items.Add("设置中心", null, (_, _) => manager.Settings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 TinyNote", null, (_, _) => Shutdown());
+        using var iconStream = typeof(App).Assembly.GetManifestResourceStream(typeof(App), "TinyNote.ico")
+            ?? throw new InvalidOperationException("Missing TinyNote.ico");
+        trayIcon = new System.Drawing.Icon(iconStream, Forms.SystemInformation.SmallIconSize);
         tray = new Forms.NotifyIcon
         {
             Text = "TinyNote · 双击新建记事本",
             ContextMenuStrip = menu,
-            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+            Icon = trayIcon,
             Visible = true
         };
         tray.MouseDoubleClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) manager.Create(Kind.Note); };
@@ -64,6 +68,7 @@ public partial class App : Application
         SystemEvents.PowerModeChanged -= OnPower;
         timer?.Stop();
         tray?.Dispose();
+        trayIcon?.Dispose();
         manager?.Store.Dispose();
         instance.Dispose();
         base.OnExit(e);
