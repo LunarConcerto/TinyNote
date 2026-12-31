@@ -7,6 +7,7 @@ namespace TinyNote;
 sealed partial class StickerWindow
 {
     RichTextBox editor = null!;
+    NoteRules rules = null!;
     void InitNote()
     {
         editor = new RichTextBox
@@ -15,9 +16,15 @@ sealed partial class StickerWindow
             BorderThickness = new Thickness(0),
             FontSize = 17,
             IsReadOnly = true,
+            Focusable = false,
+            Cursor = Cursors.Arrow,
+            ForceCursor = true,
+            ContextMenu = ContextMenu,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        rules = new NoteRules(editor);
+        surface.Children.Add(rules);
         surface.Children.Add(editor);
         var doc = new FlowDocument { PagePadding = new Thickness(10), FontSize = 17, FontFamily = FontFamily };
         foreach (var paragraph in note.Paragraphs)
@@ -30,7 +37,8 @@ sealed partial class StickerWindow
         }
         if (doc.Blocks.Count == 0) doc.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
         editor.Document = doc;
-        editor.TextChanged += (_, _) => Changed();
+        editor.TextChanged += (_, _) => { rules.InvalidateVisual(); Changed(); };
+        editor.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) => rules.InvalidateVisual()));
         DataObject.AddPastingHandler(editor, (_, e) =>
         {
             if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } image)
@@ -42,19 +50,28 @@ sealed partial class StickerWindow
             else e.CancelCommand();
         });
         editor.AllowDrop = false;
-        tools.Children.Add(Button("图片", () => PickImage(InsertImage)));
-        Button width = new(), height = new();
-        void Format()
-        {
-            doc.PageWidth = note.ColumnWidth ?? double.NaN;
-            doc.LineHeight = note.LineHeight ?? double.NaN;
-            width.Content = note.ColumnWidth == null ? "锁定列宽" : "自动换行";
-            height.Content = note.LineHeight == null ? "锁定行高" : "自动行高";
-        }
-        width = Button("", () => { note.ColumnWidth = note.ColumnWidth == null ? Math.Max(120, editor.ViewportWidth) : null; Format(); Changed(); });
-        height = Button("", () => { note.LineHeight = note.LineHeight == null ? 30 : null; Format(); Changed(); });
-        tools.Children.Add(width); tools.Children.Add(height); Format();
+        FormatNote();
     }
+
+    void ToggleWidth()
+    {
+        note.ColumnWidth = note.ColumnWidth == null ? Math.Max(120, editor.ViewportWidth) : null;
+        FormatNote();
+        Changed();
+    }
+    void ToggleHeight()
+    {
+        note.LineHeight = note.LineHeight == null ? 30 : null;
+        FormatNote();
+        Changed();
+    }
+    void FormatNote()
+    {
+        editor.Document.PageWidth = note.ColumnWidth ?? double.NaN;
+        editor.Document.LineHeight = note.LineHeight ?? 28;
+        rules.InvalidateVisual();
+    }
+
     void PickImage(Action<Guid> insert)
     {
         dialog = true;

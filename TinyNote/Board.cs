@@ -1,5 +1,4 @@
 using System.Windows.Ink;
-using System.Windows.Input.StylusPlugIns;
 using static TinyNote.Ui;
 
 namespace TinyNote;
@@ -16,6 +15,7 @@ sealed partial class StickerWindow
         board = new InkCanvas { Background = Brushes.Transparent, ClipToBounds = true, IsHitTestVisible = false };
         board.DefaultDrawingAttributes.Color = Color.FromRgb(30, 70, 85);
         board.DefaultDrawingAttributes.Width = board.DefaultDrawingAttributes.Height = 2.5;
+        board.ContextMenu = ContextMenu;
         surface.Children.Add(board);
         if (note.Ink.Length > 0) board.Strokes = new StrokeCollection(new MemoryStream(note.Ink));
         foreach (var obj in note.Objects) AddObject(obj);
@@ -32,13 +32,6 @@ sealed partial class StickerWindow
         board.PreviewMouseLeftButtonUp += (_, _) => EndLine();
         board.LostMouseCapture += (_, _) => EndLine();
         board.PreviewKeyUp += (_, _) => Changed();
-        foreach (var (name, mode) in new[]{("画笔",Tool.Pen),("直线",Tool.Line),("文字",Tool.Text),
-            ("图片",Tool.Image),("选择",Tool.Select),("橡皮",Tool.Erase)})
-        {
-            var button = Button(name, () => Choose(mode));
-            button.Tag = mode;
-            tools.Children.Add(button);
-        }
         Choose(Tool.Pen);
     }
     void Choose(Tool mode)
@@ -51,7 +44,6 @@ sealed partial class StickerWindow
             Tool.Erase => InkCanvasEditingMode.EraseByStroke,
             _ => InkCanvasEditingMode.None
         };
-        foreach (Button b in tools.Children) b.Background = (Tool)b.Tag == mode ? Paint("#339ABAB4") : Brushes.Transparent;
     }
     static StylusPointCollection Points(Point a, Point b) => new(new Point[] { a, b });
     void EndLine()
@@ -92,6 +84,7 @@ sealed partial class StickerWindow
         else
         {
             var box = Field(obj.Text);
+            box.ContextMenu = ContextMenu;
             box.FontSize = 17; box.TextWrapping = TextWrapping.Wrap; box.AcceptsReturn = true;
             box.TextChanged += (_, _) => Changed();
             element = box;

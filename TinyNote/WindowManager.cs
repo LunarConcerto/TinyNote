@@ -23,9 +23,11 @@ sealed class WindowManager(Store store)
             Name = $"{Label(kind)} {1 + Notes.Count(n => n.Kind == kind)}",
             Color = kind switch { Kind.Board => "#E4EEFF", Kind.Todo => "#D9F5E6", _ => "#FFF1C7" }
         };
+        if (kind == Kind.Todo) note.Tasks.Add(new TodoItem());
         store.Save(note);
         Notes.Add(note);
         Open(note);
+        if (kind == Kind.Todo) windows[note.Id].BeginNewTask();
         settings?.RefreshLists();
     }
     public void Open(Sticker note, bool fallback = false)
@@ -36,7 +38,13 @@ sealed class WindowManager(Store store)
         window.Closed += (_, _) => windows.Remove(note.Id);
         window.Show();
     }
-    public void Settings()
+    public void ApplyAppearance(Sticker note)
+    {
+        store.Save(note);
+        windows.GetValueOrDefault(note.Id)?.RefreshAppearance();
+    }
+
+    public void Settings(Sticker? selected = null)
     {
         if (settings == null)
         {
@@ -44,6 +52,7 @@ sealed class WindowManager(Store store)
             settings.Closed += (_, _) => settings = null;
             settings.Show();
         }
+        if (selected != null) settings.SelectSticker(selected);
         settings.WindowState = WindowState.Normal;
         settings.Activate();
     }

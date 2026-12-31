@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace TinyNote;
 
-sealed class StickerViewModel(Sticker note, Action changed) : INotifyPropertyChanged
+sealed class StickerViewModel(Sticker note) : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     void Notify([CallerMemberName] string? property = null) =>
@@ -11,18 +11,12 @@ sealed class StickerViewModel(Sticker note, Action changed) : INotifyPropertyCha
 
     public string Title => note.Name + " · TinyNote";
     public bool Editing { get; private set; }
-    public Visibility Toolbar => Editing ? Visibility.Visible : Visibility.Collapsed;
     public void SetEditing(bool value)
     {
         Editing = value;
         Notify(nameof(Editing));
-        Notify(nameof(Toolbar));
     }
-    public bool Pinned
-    {
-        get => note.Pinned;
-        set { note.Pinned = value; Notify(); changed(); }
-    }
+    public bool Pinned => note.Pinned;
     public Brush Background
     {
         get
@@ -32,11 +26,9 @@ sealed class StickerViewModel(Sticker note, Action changed) : INotifyPropertyCha
             return brush;
         }
     }
-    public void SetTint(string color, double opacity)
+    public void RefreshAppearance()
     {
-        note.Color = color;
-        note.Opacity = opacity;
+        Notify(nameof(Pinned));
         Notify(nameof(Background));
-        changed();
     }
 }

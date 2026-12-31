@@ -6,6 +6,9 @@ sealed class SettingsWindow : Window
     readonly WindowManager manager;
     readonly StackPanel notes = new(), archive = new();
     readonly ComboBox source = new() { MinWidth = 126, Margin = new Thickness(4) };
+    readonly TabControl tabs = new() { Padding = new Thickness(12), BorderThickness = new Thickness(0) };
+    readonly ComboBox stickerPicker = new() { DisplayMemberPath = nameof(Sticker.Name), Padding = new Thickness(8) };
+    readonly StackPanel appearance = new();
     readonly TextBox query = Field();
     public SettingsWindow(WindowManager manager)
     {
@@ -36,9 +39,14 @@ sealed class SettingsWindow : Window
             else MessageBox.Show(this, "请输入 0.01 到 87600 之间的小时数。");
         }));
         Add(row);
-        var tabs = new TabControl { Padding = new Thickness(12), BorderThickness = new Thickness(0) };
         panel.Children.Add(tabs);
         tabs.Items.Add(new TabItem { Header = "  贴纸管理  ", Content = new ScrollViewer { Content = notes } });
+        var options = new StackPanel { Margin = new Thickness(8) };
+        options.Children.Add(Text("选择贴纸"));
+        options.Children.Add(stickerPicker);
+        options.Children.Add(appearance);
+        stickerPicker.SelectionChanged += (_, _) => ShowAppearance();
+        tabs.Items.Add(new TabItem { Header = "  贴纸外观  ", Content = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
         var body = new DockPanel();
         tabs.Items.Add(new TabItem { Header = "  归档记录  ", Content = body });
         var filter = new DockPanel();
@@ -51,8 +59,66 @@ sealed class SettingsWindow : Window
         source.SelectionChanged += (_, _) => Filter();
         RefreshLists();
     }
+    public void SelectSticker(Sticker note)
+    {
+        stickerPicker.SelectedItem = note;
+        tabs.SelectedIndex = 1;
+    }
+    void ShowAppearance()
+    {
+        appearance.Children.Clear();
+        if (stickerPicker.SelectedItem is not Sticker note) return;
+        void Toggle(string label, bool value, Action<bool> apply)
+        {
+            var box = new CheckBox { Content = label, IsChecked = value, Margin = new Thickness(5, 12, 5, 4) };
+            box.Click += (_, _) =>
+            {
+                apply(box.IsChecked == true);
+                manager.ApplyAppearance(note);
+                Activate();
+            };
+            appearance.Children.Add(box);
+        }
+        Toggle("始终置顶", note.Pinned, v => note.Pinned = v);
+        Toggle("毛玻璃背景", note.Blur, v => note.Blur = v);
+        appearance.Children.Add(Text("背景颜色"));
+        var palette = new WrapPanel();
+        foreach (var (name, color) in new[] { ("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"),
+            ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7") })
+        {
+            var swatch = new RadioButton
+            {
+                Content = new Border
+                {
+                    Background = Paint(color),
+                    CornerRadius = new CornerRadius(4),
+                    Child = Text(name, 12)
+                },
+                IsChecked = note.Color == color,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(3)
+            };
+            swatch.Checked += (_, _) => { note.Color = color; manager.ApplyAppearance(note); };
+            palette.Children.Add(swatch);
+        }
+        appearance.Children.Add(palette);
+        var opacity = Text($"背景不透明度  {note.Opacity:P0}");
+        appearance.Children.Add(opacity);
+        var slider = new Slider { Minimum = .08, Maximum = 1, Value = note.Opacity, Margin = new Thickness(4, 8, 4, 0) };
+        slider.ValueChanged += (_, _) =>
+        {
+            note.Opacity = slider.Value;
+            opacity.Text = $"背景不透明度  {note.Opacity:P0}";
+            manager.ApplyAppearance(note);
+        };
+        appearance.Children.Add(slider);
+    }
+
     public void RefreshLists()
     {
+        var previous = stickerPicker.SelectedItem as Sticker;
+        stickerPicker.ItemsSource = manager.Notes.ToArray();
+        stickerPicker.SelectedItem = previous ?? manager.Notes.FirstOrDefault();
         notes.Children.Clear();
         var index = source.SelectedIndex;
         source.Items.Clear(); source.Items.Add("全部贴纸");
@@ -62,7 +128,9 @@ sealed class SettingsWindow : Window
             var row = new DockPanel();
             var open = Button("打开", () => manager.Open(s));
             DockPanel.SetDock(open, Dock.Right);
-            row.Children.Add(open); row.Children.Add(Text(s.Name));
+            var style = Button("外观", () => SelectSticker(s));
+            DockPanel.SetDock(style, Dock.Right);
+            row.Children.Add(open); row.Children.Add(style); row.Children.Add(Text(s.Name));
             notes.Children.Add(row);
         }
         source.SelectedIndex = Math.Clamp(index, 0, source.Items.Count - 1);

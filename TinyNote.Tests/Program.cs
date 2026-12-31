@@ -19,6 +19,8 @@ class Program
     static void CheckEdge(StickerWindow window)
     {
         var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        var top = window.PointToScreen(new Point(window.ActualWidth / 2, 2));
+        Require(SendMessage(hwnd, 0x84, 0, ((int)top.Y << 16) | ((int)top.X & 65535)) == 12, "resize top edge");
         var p = window.PointToScreen(new Point(2, window.ActualHeight / 2));
         var hit = SendMessage(hwnd, 0x84, 0, ((int)p.Y << 16) | ((int)p.X & 65535));
         Require(hit == 10, "resize left edge, hit=" + hit);
@@ -33,6 +35,28 @@ class Program
         .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
     static void Edit(StickerWindow w, bool value) => typeof(StickerWindow)
         .GetMethod("Edit", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(w, [value]);
+    static void MenuAction(StickerWindow window, string name)
+    {
+        var menu = window.ContextMenu;
+        window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+        { RoutedEvent = UIElement.PreviewMouseRightButtonUpEvent });
+        Pump();
+        Require(menu.IsOpen, "open menu on right click");
+        var item = menu.Items.OfType<MenuItem>().Single(i => i.Header as string == name);
+        menu.IsOpen = false;
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Pump();
+    }
+    static TextBox TaskField(StackPanel rows, int index) =>
+        (TextBox)((DockPanel)((Border)rows.Children[index]).Child).Children[1];
+
+    static void Enter(TextBox field)
+    {
+        var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field), 0, Key.Enter)
+        { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        field.RaiseEvent(key);
+        Require(key.Handled, "Enter handled");
+    }
     [STAThread]
     static int Main()
     {
@@ -74,17 +98,19 @@ class Program
             CheckEdge(note);
             Require(note.Topmost, "default topmost");
             Console.WriteLine("Layered fallback: " + note.AllowsTransparency);
-            Edit(note, true);
-            Require(Get<StackPanel>(note, "toolbar").Visibility == Visibility.Visible, "edit toolbar");
             var editor = Get<RichTextBox>(note, "editor");
-            editor.AppendText("第一行 123");
+            Require(editor.ForceCursor && editor.Cursor == Cursors.Arrow, "browse cursor");
+            MenuAction(note, "编辑");
+            Require(!editor.IsReadOnly && !editor.ForceCursor, "edit from context menu");
+            Require(((Border)note.Content).Child is Grid surface && surface.Children.OfType<NoteRules>().Any(), "ruled paper");
+            editor.AppendText("第一行 123\n今天要做的事情\n这是一行需要自动换行的笔记，试试文字和横线能不能对齐。");
             var bitmap = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2);
             var id = store.Import(bitmap);
             typeof(StickerWindow).GetMethod("InsertImage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(note, [id]);
-            foreach (var b in Get<WrapPanel>(note, "tools").Children.OfType<Button>().Skip(1))
-                b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Edit(note, false);
-            Require(Get<StackPanel>(note, "toolbar").Visibility == Visibility.Collapsed, "hidden toolbar");
+            MenuAction(note, "锁定列宽");
+            MenuAction(note, "锁定行高");
+            MenuAction(note, "完成编辑");
+            Require(editor.IsReadOnly && editor.ForceCursor, "return to browsing");
             note.Width = 403;
             note.Close();
             var record = store.Load<Sticker>("notes").Single();
@@ -95,21 +121,41 @@ class Program
             CheckEdge(Find(Kind.Note));
             Require(Find(Kind.Note).AllowsTransparency && Find(Kind.Note).Width == 403, "fallback and layout restore");
             manager.Create(Kind.Todo); Pump();
-            var tw = Find(Kind.Todo); Edit(tw, true);
-            ((Button)Get<WrapPanel>(tw, "tools").Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var row = (DockPanel)Get<StackPanel>(tw, "tasks").Children[0];
-            ((TextBox)row.Children[1]).Text = "任务";
-            var check = (CheckBox)row.Children[0];
+            var tw = Find(Kind.Todo);
+            var rows = Get<StackPanel>(tw, "tasks");
+            Require(rows.Children.Count == 1 && !TaskField(rows, 0).IsReadOnly, "one editable task on create");
+            var first = TaskField(rows, 0);
+            Require(first.IsKeyboardFocused, "first task focus");
+            var ime = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(first), 0, Key.ImeProcessed)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            first.RaiseEvent(ime);
+            Require(rows.Children.Count == 1 && !ime.Handled, "IME key does not create a task");
+            first.Text = "任务";
+            Enter(first);
+            Require(TaskField(rows, 1).IsKeyboardFocused, "focus next task");
+            TaskField(rows, 1).Text = "第三项";
+            Enter(first);
+            TaskField(rows, 1).Text = "第二项";
+            var list = manager.Notes.Last().Tasks;
+            Require(list.Select(t => t.Text).SequenceEqual(new[] { "任务", "第二项", "第三项" }), "insert after current task");
+            Require(((Border)rows.Children[1]).BorderThickness.Top > 0, "task separators");
+            var check = (CheckBox)((DockPanel)((Border)rows.Children[0]).Child).Children[0];
             check.IsChecked = true; check.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             Edit(tw, false);
-            var item = manager.Notes.Last().Tasks.Single();
+            var item = manager.Notes.Last().Tasks.First();
             Require(item.Completed != null, "todo check");
             item.Completed = now.AddDays(-2);
-            manager.Settings(); Pump(); manager.Check();
+            manager.Settings(manager.Notes.Last()); Pump(); manager.Check();
+            Require(app.Windows.OfType<SettingsWindow>().Count() == 1, "single settings window");
+            var todoNote = manager.Notes.Last();
+            todoNote.Pinned = false; todoNote.Color = "#FFE4E9";
+            manager.ApplyAppearance(todoNote); Pump();
+            Require(!tw.Topmost && ((SolidColorBrush)((Border)tw.Content).Background).Color == Color.FromRgb(255, 228, 233), "live appearance");
             Require(item.Archived != null, "settings and catch-up");
             manager.Create(Kind.Board); Pump();
-            var board = Find(Kind.Board); Edit(board, true);
+            var board = Find(Kind.Board); MenuAction(board, "选择");
             var canvas = Get<InkCanvas>(board, "board");
+            Require(canvas.EditingMode == InkCanvasEditingMode.Select, "board tool from menu");
             canvas.Strokes.Add(new Stroke(new StylusPointCollection(new Point[] { new(10, 20), new(30, 40) })));
             Edit(board, false);
             Require(store.Load<Sticker>("notes").Single(s => s.Kind == Kind.Board).Ink.Length > 0, "ink save");
@@ -122,7 +168,13 @@ class Program
             Pump();
             return 0;
         }
-        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine(e);
+            Application.Current?.Shutdown(1);
+            Pump();
+            return 1;
+        }
         finally { scratch.Delete(true); }
     }
 }

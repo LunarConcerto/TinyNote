@@ -23,6 +23,9 @@ static class Backdrop
         var hwnd = new WindowInteropHelper(window).Handle;
         HwndSource.FromHwnd(hwnd).CompositionTarget.BackgroundColor = Colors.Transparent;
         var glass = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        // DWMWA_BORDER_COLOR / DWMWA_COLOR_NONE. Keep resizing and the acrylic backdrop.
+        int noBorder = unchecked((int)0xFFFFFFFE);
+        if (DwmSetWindowAttribute(hwnd, 34, ref noBorder, sizeof(int)) != 0) return false;
         int acrylic = 3; // DWMSBT_TRANSIENTWINDOW
         return DwmExtendFrameIntoClientArea(hwnd, ref glass) == 0 &&
                DwmSetWindowAttribute(hwnd, 38, ref acrylic, sizeof(int)) == 0;

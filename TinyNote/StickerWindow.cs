@@ -8,27 +8,27 @@ sealed partial class StickerWindow : Window
 {
     readonly WindowManager manager;
     readonly Sticker note;
-    readonly Border paper = new() { BorderThickness = new Thickness(1), BorderBrush = Paint("#60FFFFFF") };
+    readonly Border paper = new() { Padding = new Thickness(8) };
     readonly Grid surface = new();
-    readonly StackPanel toolbar = new();
-    readonly WrapPanel tools = new();
     readonly TextBlock hint;
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(380) };
     readonly StickerViewModel model;
     bool editing => model.Editing;
+    bool blurRequested;
     bool dirty, moving, hidden, dialog, loaded;
     Point? start;
     Store Store => manager.Store;
     public StickerWindow(WindowManager manager, Sticker note, bool fallback)
     {
         this.manager = manager; this.note = note;
-        DataContext = model = new StickerViewModel(note, Changed);
+        DataContext = model = new StickerViewModel(note);
         SetBinding(TitleProperty, nameof(model.Title));
         SetBinding(TopmostProperty, nameof(model.Pinned));
         paper.SetBinding(Border.BackgroundProperty, nameof(model.Background));
         ShowInTaskbar = false;
         WindowStyle = WindowStyle.None;
-        AllowsTransparency = fallback || !note.Blur || !Backdrop.Available;
+        blurRequested = note.Blur;
+        AllowsTransparency = fallback || !blurRequested || !Backdrop.Available;
         Background = Brushes.Transparent;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
@@ -55,26 +55,28 @@ sealed partial class StickerWindow : Window
             Top < SystemParameters.VirtualScreenTop || Top > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 50)
         { Left = work.Left + 40; Top = work.Top + 40; }
         Content = paper;
-        var panel = new DockPanel { Margin = new Thickness(8) };
-        paper.Child = panel;
-        toolbar.SetBinding(VisibilityProperty, nameof(model.Toolbar));
-        DockPanel.SetDock(toolbar, Dock.Top);
-        panel.Children.Add(toolbar); panel.Children.Add(surface);
-        var bar = new DockPanel { Background = Brushes.Transparent };
-        bar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-        toolbar.Children.Add(bar);
-        toolbar.Children.Add(tools);
-        var actions = Row();
-        DockPanel.SetDock(actions, Dock.Right);
-        bar.Children.Add(actions);
-        var label = Text("⠿  " + note.Name, 12);
-        label.TextTrimming = TextTrimming.CharacterEllipsis; label.Cursor = Cursors.SizeAll;
-        bar.Children.Add(label);
-        actions.Children.Add(Button("外观", Appearance));
-        actions.Children.Add(Button("收起", () => { hidden = true; Close(); }, "可从设置中心重新打开"));
-        actions.Children.Add(Button("完成", () => Edit(false)));
+        paper.Child = surface;
+        ContextMenu = new ContextMenu();
+        PreviewMouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowMenu();
+        };
+        ContextMenuOpening += (_, e) =>
+        {
+            e.Handled = true;
+            if (!ContextMenu.IsOpen) ShowMenu();
+        };
         hint = Text(note.Kind switch { Kind.Board => "双击开始绘图", Kind.Todo => "双击添加待办", _ => "双击开始记录" }, 15);
-        hint.HorizontalAlignment = HorizontalAlignment.Center; hint.Opacity = .57; hint.IsHitTestVisible = false;
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        hint.Opacity = .57;
+        hint.IsHitTestVisible = false;
+        if (note.Kind == Kind.Note)
+        {
+            hint.HorizontalAlignment = HorizontalAlignment.Left;
+            hint.VerticalAlignment = VerticalAlignment.Top;
+            hint.Margin = new Thickness(6, 3, 0, 0);
+        }
         switch (note.Kind)
         {
             case Kind.Note: InitNote(); break;
@@ -84,9 +86,9 @@ sealed partial class StickerWindow : Window
         surface.Children.Add(hint);
 
         surface.Background = Brushes.Transparent;
-        surface.PreviewMouseLeftButtonDown += Down;
-        surface.PreviewMouseLeftButtonUp += (_, _) => start = null;
-        surface.PreviewMouseMove += MovePointer;
+        PreviewMouseLeftButtonDown += Down;
+        PreviewMouseLeftButtonUp += (_, _) => start = null;
+        PreviewMouseMove += MovePointer;
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && editing) { Edit(false); e.Handled = true; }
@@ -105,24 +107,61 @@ sealed partial class StickerWindow : Window
         Close();
         manager.Open(note, fallback);
     }
-    void Appearance()
+    public void RefreshAppearance()
     {
-        var menu = new ContextMenu();
-        void Add(string title, Action run)
+        model.RefreshAppearance();
+        if (blurRequested == note.Blur) return;
+        blurRequested = note.Blur;
+        bool needsLayeredWindow = !blurRequested || !Backdrop.Available;
+        if (AllowsTransparency != needsLayeredWindow) Reopen(false);
+    }
+
+    void ShowMenu()
+    {
+        var menu = ContextMenu;
+        if (menu.IsOpen) return;
+        menu.PlacementTarget = this;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.Items.Clear();
+        void Add(string title, Action action, bool selected = false)
         {
-            var item = new MenuItem { Header = title };
-            item.Click += (_, _) => run(); menu.Items.Add(item);
+            var item = new MenuItem { Header = title, IsChecked = selected };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
         }
-        Add(Topmost ? "取消置顶" : "置顶", () => { model.Pinned = !model.Pinned; });
-        Add(note.Blur ? "关闭毛玻璃" : "开启毛玻璃", () => { note.Blur = !note.Blur; Changed(); Reopen(false); });
+        Add(editing ? "完成编辑" : "编辑", () => Edit(!editing));
         menu.Items.Add(new Separator());
-        foreach (var (name, color) in new[] { ("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"), ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7") })
-            Add(name, () => { model.SetTint(color, note.Opacity); });
-        menu.Items.Add(Text("背景不透明度", 12));
-        var slider = new Slider { Minimum = .08, Maximum = 1, Width = 145, Value = note.Opacity, Margin = new Thickness(10) };
-        slider.ValueChanged += (_, _) => { model.SetTint(note.Color, slider.Value); };
-        menu.Items.Add(slider);
-        menu.PlacementTarget = toolbar;
+        switch (note.Kind)
+        {
+            case Kind.Note:
+                Add("插入图片…", () => { Edit(true); PickImage(InsertImage); });
+                Add("锁定列宽", ToggleWidth, note.ColumnWidth != null);
+                Add("锁定行高", ToggleHeight, note.LineHeight != null);
+                break;
+            case Kind.Todo:
+                Add("添加待办", () =>
+                {
+                    bool createOnEdit = !editing && tasks.Children.Count == 0;
+                    Edit(true);
+                    if (!createOnEdit) InsertTask(null);
+                });
+                break;
+            case Kind.Board:
+                foreach (var (name, mode) in new[] { ("画笔", Tool.Pen), ("直线", Tool.Line),
+                    ("文字", Tool.Text), ("图片", Tool.Image), ("选择", Tool.Select), ("橡皮", Tool.Erase) })
+                    Add(name, () => { Edit(true); Choose(mode); }, editing && tool == mode);
+                break;
+        }
+        if (editing && Keyboard.FocusedElement is TextBoxBase target)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Copy,
+                ApplicationCommands.Paste, ApplicationCommands.SelectAll })
+                menu.Items.Add(new MenuItem { Command = command, CommandTarget = target });
+        }
+        menu.Items.Add(new Separator());
+        Add("设置中心…", () => manager.Settings(note));
+        Add("收起贴纸", () => { hidden = true; Close(); });
         menu.IsOpen = true;
     }
     void Down(object sender, MouseButtonEventArgs e)
@@ -131,7 +170,16 @@ sealed partial class StickerWindow : Window
         for (var child = e.OriginalSource as Visual; child != null; child = VisualTreeHelper.GetParent(child) as Visual)
             if (child is CheckBox or ScrollBar) return;
         e.Handled = true;
-        if (e.ClickCount == 2) { start = null; Edit(true); }
+        if (e.ClickCount == 2)
+        {
+            start = null;
+            var position = e.GetPosition(surface);
+            int row = note.Kind == Kind.Todo ? TaskAt(position) : 0;
+            Edit(true);
+            if (row > 0) FocusTask(row);
+            if (note.Kind == Kind.Note && editor.GetPositionFromPoint(position, true) is { } caret)
+                editor.CaretPosition = caret;
+        }
         else start = e.GetPosition(this);
     }
     void MovePointer(object sender, MouseEventArgs e)
@@ -150,9 +198,20 @@ sealed partial class StickerWindow : Window
         if (note.Kind == Kind.Note)
         {
             editor.IsReadOnly = !value;
+            editor.Focusable = value;
+            editor.ForceCursor = !value;
+            editor.Cursor = value ? Cursors.IBeam : Cursors.Arrow;
             if (value) editor.Focus();
         }
-        if (note.Kind == Kind.Todo) RefreshTasks();
+        if (note.Kind == Kind.Todo)
+        {
+            RefreshTasks();
+            if (value)
+            {
+                if (tasks.Children.Count == 0) InsertTask(null);
+                else FocusTask(0);
+            }
+        }
         if (note.Kind == Kind.Board) { board.IsHitTestVisible = value; Choose(Tool.Pen); }
         hint.Visibility = !value && Empty() ? Visibility.Visible : Visibility.Collapsed;
         if (!value) Flush();
