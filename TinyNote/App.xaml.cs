@@ -8,7 +8,11 @@ public partial class App : Application
 {
     readonly Mutex instance;
     readonly string path;
-    public App() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinyNote"), @"Local\TinyNote.Desktop") { }
+    public App() : this(DataDirectory(AppContext.BaseDirectory), @"Local\TinyNote.Desktop") { }
+    internal static string DataDirectory(string directory) =>
+        File.Exists(Path.Combine(directory, "portable.flag"))
+            ? Path.Combine(directory, "Data")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinyNote");
     internal App(string path, string mutexName)
     {
         this.path = path;
@@ -24,7 +28,13 @@ public partial class App : Application
         try { if (!instance.WaitOne(0)) { Shutdown(); return; } }
         catch (AbandonedMutexException) { }
 
-        manager = new WindowManager(new Store(path));
+        try { manager = new WindowManager(new Store(path)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            MessageBox.Show($"无法打开数据目录，请确认目录可写。\n{path}\n{error.Message}", "TinyNote");
+            Shutdown(1);
+            return;
+        }
         var menu = new Forms.ContextMenuStrip();
         var create = new Forms.ToolStripMenuItem("新建");
         foreach (var kind in Enum.GetValues<Kind>())

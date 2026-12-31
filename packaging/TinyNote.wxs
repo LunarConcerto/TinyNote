@@ -1,0 +1,27 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="TinyNote" Manufacturer="LunarConcerto" Version="$(var.Version)"
+           UpgradeCode="299C4D33-FDA3-48F9-942C-BF2971721C39" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of TinyNote is installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+    <Icon Id="TinyNote.ico" SourceFile="TinyNote\TinyNote.ico" />
+    <Property Id="ARPPRODUCTICON" Value="TinyNote.ico" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="TinyNote">
+        <Component Id="Application" Guid="*">
+          <File Id="TinyNoteExe" Source="$(var.PublishDir)\TinyNote.exe" KeyPath="yes">
+            <Shortcut Id="StartMenu" Name="TinyNote" Directory="ProgramMenuFolder"
+                      WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="TinyNote.ico" />
+          </File>
+        </Component>
+        <Component Id="License" Guid="*">
+          <File Source="LICENSE" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Main" Title="TinyNote">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="License" />
+    </Feature>
+  </Package>
+</Wix>

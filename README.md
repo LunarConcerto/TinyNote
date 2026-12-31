@@ -18,6 +18,15 @@ TinyNote 是一款常驻 Windows 系统托盘的桌面贴纸应用。把临时�
 
 ## 运行环境
 
+前往 [Releases](https://github.com/LunarConcerto/TinyNote/releases) 下载 Windows AMD64 版本。两个版本都包含 .NET 运行时，切换版本前请先退出正在运行的 TinyNote。
+
+| 下载文件 | 使用方式 | 数据目录 |
+| --- | --- | --- |
+| `*-setup.msi` | 使用管理员权限安装，从开始菜单打开 | `%LOCALAPPDATA%\TinyNote` |
+| `*-portable.zip` | 解压到可写文件夹，保留 `portable.flag`，运行 `TinyNote.exe` | 程序旁的 `Data` 文件夹 |
+
+升级便携版时先退出应用并备份 `Data`，再将新版本解压到原目录。安装版和便携版的数据相互独立。
+
 目标平台为 Windows 10 和 Windows 11。当前试用版已在 Windows 11 x64 上进行自动化冒烟测试，Windows 10 实机及多显示器混合缩放仍待验证。
 
 从源码运行需要 [Git](https://git-scm.com/downloads/win) 和 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。在 PowerShell 中执行以下命令。
@@ -49,10 +58,10 @@ dotnet run --project TinyNote -c Release
 
 ### 本地数据与备份
 
-TinyNote 离线可用，无需账号。内容、窗口布局和设置保存在 `%LOCALAPPDATA%\TinyNote\notes.db`，插入的图片会复制到同目录下的 `Assets` 文件夹。当前版本未启用云同步。
+TinyNote 离线可用，无需账号。内容、窗口布局和设置保存在数据目录下的 `notes.db`，插入的图片会复制到同目录下的 `Assets` 文件夹。当前版本未启用云同步。
 
 > [!TIP]
-> 备份前请从托盘菜单退出 TinyNote，再复制整个 `%LOCALAPPDATA%\TinyNote` 文件夹。只复制数据库会遗漏图片。
+> 备份前请从托盘菜单退出 TinyNote，再复制整个数据目录。只复制数据库会遗漏图片。
 
 ## 开发与测试
 
@@ -75,6 +84,16 @@ dotnet publish TinyNote -c Release -r win-x64 --self-contained true `
 ```
 
 生成的 `dist\win-x64\TinyNote.exe` 已包含运行时，可直接在目标电脑上运行。
+
+### 手动发布 GitHub Release
+
+1. 进入 [Actions → Release Windows AMD64](https://github.com/LunarConcerto/TinyNote/actions/workflows/release.yml)，点击 **Run workflow**。
+2. 选择要发布的分支，填写未使用的三段版本号，例如 `1.0.0`。工作流自动添加 `v` 前缀。
+3. 保持「仅验证」未勾选，点击 **Run workflow**。构建、测试和文件校验通过后，工作流为本次提交创建正式 Release，并上传 MSI、便携 ZIP 和 `SHA256SUMS.txt`。
+
+勾选「仅验证」可试跑打包流程，从运行页面下载保留 7 天的构建产物，不创建标签或 Release。普通推送、合并及推送标签均不会触发此工作流。
+
+在 Windows x64 上也可用 PowerShell 7.4 或更新版本运行 `./packaging/package.ps1 -Version 1.0.0`，在 `dist/release/1.0.0/` 查看产物。版本号各段的范围依次为 0–255、0–255、0–65534。
 
 ## 反馈与许可
 

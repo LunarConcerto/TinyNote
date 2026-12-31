@@ -39,7 +39,10 @@ class Program
         var scratch = Directory.CreateTempSubdirectory("TinyNote-");
         try
         {
-            var app = new App(Path.Combine(scratch.FullName, "Tray"), Guid.NewGuid().ToString());
+            Require(App.DataDirectory(scratch.FullName) == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinyNote"), "installed data path");
+            File.WriteAllText(Path.Combine(scratch.FullName, "portable.flag"), "");
+            Require(App.DataDirectory(scratch.FullName) == Path.Combine(scratch.FullName, "Data"), "portable data path");
+            var app = new App(App.DataDirectory(scratch.FullName), Guid.NewGuid().ToString());
             app.InitializeComponent();
             Pump();
             var menu = (System.Windows.Forms.ToolStripMenuItem)app.Menu.Items[0];

@@ -1,0 +1,80 @@
+name: Release Windows AMD64
+run-name: TinyNote v${{ inputs.version }} · ${{ inputs.dry_run && '验证构建' || '正式发布' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，例如 1.0.0（不加 v）'
+        required: true
+        type: string
+      dry_run:
+        description: '仅验证构建和打包，不创建标签或 Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tinynote-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build, test and package MSI and portable ZIP
+        shell: pwsh
+        run: ./packaging/package.ps1 -Version $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-amd64
+          path: dist/release/${{ inputs.version }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-amd64
+      - name: Verify files and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          prefix="TinyNote-$tag-windows-amd64"
+          test -s "$prefix-setup.msi"
+          test -s "$prefix-portable.zip"
+          sha256sum --check --strict SHA256SUMS.txt
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists. Choose a new version."
+            exit 1
+          fi
+          gh release create "$tag" "$prefix-setup.msi" "$prefix-portable.zip" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "TinyNote $tag" --generate-notes \
+            --notes "Windows AMD64 · MSI 安装版 / ZIP 便携版，均已包含 .NET 运行时。便携版请解压至可写目录，保留 portable.flag 和 Data 文件夹。"
