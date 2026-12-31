@@ -1,8 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" fill="#fff">
   <title>TinyNote</title>
-  <!-- A thin white keyline keeps the silhouette visible on dark taskbars. -->
-  <path fill="#fff" stroke="#fff" stroke-width="3" d="M4 10H16V4H60V48H56V60H4Z"/>
-  <path fill="#080808" d="M4 10H12V52H56V60H4Z"/>
-  <path fill="#080808" d="M16 4H60V48H16Z"/>
-  <path fill="#fff" d="M26 14H50V20H41V38H35V20H26Z"/>
+  <!-- Rear card -->
+  <path d="M4 21a2 2 0 0 1 4 0v28a7 7 0 0 0 7 7h28a2 2 0 0 1 0 4H15A11 11 0 0 1 4 49Z"/>
+  <!-- Front card -->
+  <path id="corner" d="M14 18v-4A10 10 0 0 1 24 4h4a2.5 2.5 0 0 1 0 5h-4a5 5 0 0 0-5 5v4a2.5 2.5 0 0 1-5 0Z"/>
+  <use href="#corner" transform="rotate(90 37 27)"/>
+  <use href="#corner" transform="rotate(180 37 27)"/>
+  <use href="#corner" transform="rotate(270 37 27)"/>
+  <!-- T -->
+  <path d="M28 15h18a3 3 0 0 1 0 6h-6v16a3 3 0 0 1-6 0V21h-6a3 3 0 0 1 0-6Z"/>
 </svg>
