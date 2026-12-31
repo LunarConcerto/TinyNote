@@ -1,0 +1,83 @@
+# TinyNote
+
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](#运行环境)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-238636)](LICENSE)
+
+TinyNote 是一款常驻 Windows 系统托盘的桌面贴纸应用。把临时笔记、待办清单和草图贴在手边，双击即可编辑。平时工具栏完全隐藏，桌面上只留下内容。
+
+## 三种贴纸
+
+| 类型 | 用法 |
+| --- | --- |
+| **记事本** | 输入文字，插入或粘贴图片。文字随窗口宽度换行，也可以锁定排版宽度或行高。 |
+| **Todo** | 点击方框即可完成或取消完成。默认满 24 小时后自动归档，可在设置中心调整时长、搜索和恢复。 |
+| **绘图板** | 自由放置文字和图片，用画笔或直线绘制，用选择工具移动对象，用橡皮擦除笔迹。 |
+
+每张贴纸独立置顶，可调整背景色和不透明度。默认使用系统毛玻璃，系统不支持时回退为半透明背景。
+
+## 运行环境
+
+目标平台为 Windows 10 和 Windows 11。当前试用版已在 Windows 11 x64 上进行自动化冒烟测试，Windows 10 实机及多显示器混合缩放仍待验证。
+
+从源码运行需要 [Git](https://git-scm.com/downloads/win) 和 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。在 PowerShell 中执行以下命令。
+
+```powershell
+git clone https://github.com/LunarConcerto/TinyNote.git
+cd TinyNote
+dotnet run --project TinyNote -c Release
+```
+
+## 第一次使用
+
+首次启动会打开一张空白记事本。右键任务栏通知区域的 TinyNote 图标，选择 **新建**，或双击托盘图标直接创建记事本。
+
+| 操作 | 效果 |
+| --- | --- |
+| 按住内容拖动 | 浏览时移动贴纸 |
+| 拖动边缘或角落 | 调整贴纸大小 |
+| 双击内容 | 进入编辑模式，显示工具栏 |
+| 拖动编辑工具栏顶部 | 编辑时移动贴纸 |
+| 按 `Esc`、点击「完成」或切换到其他窗口 | 保存并退出编辑 |
+| 点击「收起」 | 隐藏贴纸，可在「设置中心 → 贴纸管理」重新打开 |
+
+### 待办归档
+
+勾选时开始计时，取消勾选会清除计时。再次勾选后重新计算。运行时每 15 秒检查一次，启动和唤醒时补查已到期的条目。修改等待时长会影响所有尚未归档的条目。
+
+在 **设置中心 → 归档记录** 中，可按来源贴纸筛选或搜索文字。恢复后，条目会以未完成状态回到原贴纸。
+
+### 本地数据与备份
+
+TinyNote 离线可用，无需账号。内容、窗口布局和设置保存在 `%LOCALAPPDATA%\TinyNote\notes.db`，插入的图片会复制到同目录下的 `Assets` 文件夹。当前版本未启用云同步。
+
+> [!TIP]
+> 备份前请从托盘菜单退出 TinyNote，再复制整个 `%LOCALAPPDATA%\TinyNote` 文件夹。只复制数据库会遗漏图片。
+
+## 开发与测试
+
+项目使用 C#、WPF 和 SQLite。桌面端代码位于 [TinyNote](TinyNote/)，自动化冒烟测试位于 [TinyNote.Tests](TinyNote.Tests/)。
+
+```powershell
+dotnet build TinyNote.slnx -c Release
+dotnet run --project TinyNote.Tests -c Release
+```
+
+测试会短暂打开托盘菜单和贴纸窗口，使用独立的临时数据库。请在有交互式桌面的 Windows 环境运行。
+
+### 发布 Windows x64 单文件版本
+
+```powershell
+dotnet publish TinyNote -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None `
+  -o dist/win-x64
+```
+
+生成的 `dist\win-x64\TinyNote.exe` 已包含运行时，可直接在目标电脑上运行。
+
+## 反馈与许可
+
+欢迎通过 [Issues](https://github.com/LunarConcerto/TinyNote/issues) 报告问题。涉及窗口或毛玻璃显示时，请附上 Windows 版本、显示缩放比例和复现步骤。
+
+本项目采用 [MIT License](LICENSE)。

@@ -1,0 +1,53 @@
+# .NET build and publish output
+[Bb]in/
+[Oo]bj/
+[Dd]ist/
+artifacts/
+publish/
+*.binlog
+*.nupkg
+*.snupkg
+
+# Visual Studio, Rider and local editor settings
+.vs/
+.idea/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+*.pubxml.user
+
+# Tests and diagnostics
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+*.trx
+*.log
+*.dmp
+
+# Local TinyNote databases, SQLite sidecars and backups
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/Data/
+/Backups/
+/Assets/
+
+# Local credentials and signing keys
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.snk
+
+# OS metadata
+Thumbs.db
+[Dd]esktop.ini
+.DS_Store
