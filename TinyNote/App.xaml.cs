@@ -44,6 +44,7 @@ public partial class App : Application
         menu.Items.Add("设置中心", null, (_, _) => manager.Settings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 TinyNote", null, (_, _) => Shutdown());
+        TrayMenuRenderer.Apply(menu);
         using var iconStream = typeof(App).Assembly.GetManifestResourceStream(typeof(App), "TinyNote.ico")
             ?? throw new InvalidOperationException("Missing TinyNote.ico");
         trayIcon = new System.Drawing.Icon(iconStream, Forms.SystemInformation.SmallIconSize);

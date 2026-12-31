@@ -14,16 +14,26 @@ using TinyNote;
 
 class Program
 {
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern nint SendMessage(nint hwnd, int msg, nint wparam, nint lparam);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int GetWindowLong(nint hwnd, int index);
     static void CheckEdge(StickerWindow window)
     {
+        window.Activate();
+        Pump();
         var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
-        var top = window.PointToScreen(new Point(window.ActualWidth / 2, 2));
-        Require(SendMessage(hwnd, 0x84, 0, ((int)top.Y << 16) | ((int)top.X & 65535)) == 12, "resize top edge");
-        var p = window.PointToScreen(new Point(2, window.ActualHeight / 2));
-        var hit = SendMessage(hwnd, 0x84, 0, ((int)p.Y << 16) | ((int)p.X & 65535));
-        Require(hit == 10, "resize left edge, hit=" + hit);
+        const int nativeFrame = 0x00C00000 | 0x00040000; // WS_CAPTION | WS_THICKFRAME
+        Require((GetWindowLong(hwnd, -16) & nativeFrame) == 0, "no active native frame");
+        foreach (var x in new[] { 2, window.ActualWidth / 2, window.ActualWidth - 2 })
+            foreach (var y in new[] { 2, window.ActualHeight / 2, window.ActualHeight - 2 })
+            {
+                if (x == window.ActualWidth / 2 && y == window.ActualHeight / 2) continue;
+                var hit = window.InputHitTest(new Point(x, y)) as DependencyObject;
+                while (hit != null && hit is not System.Windows.Controls.Primitives.Thumb)
+                    hit = VisualTreeHelper.GetParent(hit);
+                Require(hit != null, $"resize handle at {x},{y}");
+            }
+        var bounds = ResizeHandles.Resize(new Rect(100, 200, 320, 240), -1, -1, 250, 180, 220, 140);
+        Require(bounds == new Rect(200, 300, 220, 140), "opposite corner anchored at minimum size");
     }
     static void Require(bool ok, string test)
     {
@@ -43,6 +53,7 @@ class Program
         Pump();
         Require(menu.IsOpen, "open menu on right click");
         var item = menu.Items.OfType<MenuItem>().Single(i => i.Header as string == name);
+        Require(item.Style == window.FindResource("StickerMenuItem") && item.Icon != null, "styled menu item");
         menu.IsOpen = false;
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Pump();
@@ -50,12 +61,13 @@ class Program
     static TextBox TaskField(StackPanel rows, int index) =>
         (TextBox)((DockPanel)((Border)rows.Children[index]).Child).Children[1];
 
-    static void Enter(TextBox field)
+    static void Enter(TextBox field) => Press(field, Key.Enter);
+    static void Press(TextBox field, Key input, bool handled = true)
     {
-        var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field), 0, Key.Enter)
+        var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field), 0, input)
         { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         field.RaiseEvent(key);
-        Require(key.Handled, "Enter handled");
+        Require(key.Handled == handled, $"{input} handled={handled}");
     }
     [STAThread]
     static int Main()
@@ -102,7 +114,7 @@ class Program
             Require(editor.ForceCursor && editor.Cursor == Cursors.Arrow, "browse cursor");
             MenuAction(note, "编辑");
             Require(!editor.IsReadOnly && !editor.ForceCursor, "edit from context menu");
-            Require(((Border)note.Content).Child is Grid surface && surface.Children.OfType<NoteRules>().Any(), "ruled paper");
+            Require(Get<Border>(note, "paper").Child is Grid surface && surface.Children.OfType<NoteRules>().Any(), "ruled paper");
             editor.AppendText("第一行 123\n今天要做的事情\n这是一行需要自动换行的笔记，试试文字和横线能不能对齐。");
             var bitmap = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2);
             var id = store.Import(bitmap);
@@ -130,6 +142,19 @@ class Program
             { RoutedEvent = Keyboard.PreviewKeyDownEvent };
             first.RaiseEvent(ime);
             Require(rows.Children.Count == 1 && !ime.Handled, "IME key does not create a task");
+            Press(first, Key.Back);
+            Require(rows.Children.Count == 0 && manager.Notes.Last().Tasks.Count == 0, "delete only empty task");
+            MenuAction(tw, "添加待办");
+            first = TaskField(rows, 0);
+            Enter(first);
+            Press(first, Key.Back);
+            first = TaskField(rows, 0);
+            Require(first.IsKeyboardFocused && ((Border)rows.Children[0]).BorderThickness.Top == 0, "delete first row and repair separator");
+            first.Text = "任务";
+            Enter(first);
+            Press(TaskField(rows, 1), Key.Back);
+            Require(first.IsKeyboardFocused && first.CaretIndex == first.Text.Length && first.Text == "任务", "return to previous task");
+            Press(first, Key.Back, false);
             first.Text = "任务";
             Enter(first);
             Require(TaskField(rows, 1).IsKeyboardFocused, "focus next task");
@@ -150,8 +175,15 @@ class Program
             var todoNote = manager.Notes.Last();
             todoNote.Pinned = false; todoNote.Color = "#FFE4E9";
             manager.ApplyAppearance(todoNote); Pump();
-            Require(!tw.Topmost && ((SolidColorBrush)((Border)tw.Content).Background).Color == Color.FromRgb(255, 228, 233), "live appearance");
+            Require(!tw.Topmost && ((SolidColorBrush)Get<Border>(tw, "paper").Background).Color == Color.FromRgb(255, 228, 233), "live appearance");
             Require(item.Archived != null, "settings and catch-up");
+            Edit(tw, true);
+            Enter(TaskField(rows, 0));
+            Press(TaskField(rows, 1), Key.Back);
+            Edit(tw, false);
+            Require(store.Load<Sticker>("notes").Single(n => n.Kind == Kind.Todo).Tasks
+                .Select(t => t.Text).SequenceEqual(new[] { "任务", "第二项", "第三项" }),
+                "delete middle row without changing archived records");
             manager.Create(Kind.Board); Pump();
             var board = Find(Kind.Board); MenuAction(board, "选择");
             var canvas = Get<InkCanvas>(board, "board");

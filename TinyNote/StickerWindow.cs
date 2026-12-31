@@ -1,4 +1,3 @@
-using System.Windows.Shell;
 using System.Windows.Controls.Primitives;
 using static TinyNote.Ui;
 
@@ -30,19 +29,19 @@ sealed partial class StickerWindow : Window
         blurRequested = note.Blur;
         AllowsTransparency = fallback || !blurRequested || !Backdrop.Available;
         Background = Brushes.Transparent;
-        WindowChrome.SetWindowChrome(this, new WindowChrome
-        {
-            CaptionHeight = 0,
-            ResizeBorderThickness = new Thickness(6),
-            CornerRadius = new CornerRadius(0),
-            GlassFrameThickness = new Thickness(AllowsTransparency ? 0 : -1),
-            UseAeroCaptionButtons = false
-        });
+        // A native resize frame can paint an active caption line even on a captionless window.
+        ResizeMode = ResizeMode.NoResize;
+        FocusVisualStyle = null;
         if (AllowsTransparency) paper.CornerRadius = new CornerRadius(12);
-        else SourceInitialized += (_, _) =>
+        else
         {
-            if (!Backdrop.Apply(this)) Dispatcher.InvokeAsync(() => Reopen(true));
-        };
+            SourceInitialized += (_, _) =>
+            {
+                if (!Backdrop.Apply(this)) Dispatcher.InvokeAsync(() => Reopen(true));
+            };
+            Activated += (_, _) => Backdrop.HideBorder(this);
+            Deactivated += (_, _) => Backdrop.HideBorder(this);
+        }
         MinWidth = 220; MinHeight = 140;
         var layout = Store.Position(note.Id);
         var work = SystemParameters.WorkArea;
@@ -54,9 +53,11 @@ sealed partial class StickerWindow : Window
         if (Left + Width < SystemParameters.VirtualScreenLeft + 50 || Left > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 50 ||
             Top < SystemParameters.VirtualScreenTop || Top > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 50)
         { Left = work.Left + 40; Top = work.Top + 40; }
-        Content = paper;
+        var root = new Grid { Children = { paper } };
+        ResizeHandles.Attach(this, root);
+        Content = root;
         paper.Child = surface;
-        ContextMenu = new ContextMenu();
+        ContextMenu = new ContextMenu { Style = (Style)FindResource("StickerMenu") };
         PreviewMouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -116,6 +117,30 @@ sealed partial class StickerWindow : Window
         if (AllowsTransparency != needsLayeredWindow) Reopen(false);
     }
 
+    static FrameworkElement MenuIcon(string icon)
+    {
+        if (icon is "width" or "height")
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M1,2 V14 M15,2 V14 M3,8 H13 M6,5 L3,8 6,11 M10,5 L13,8 10,11"),
+                StrokeThickness = 1.25,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 16,
+                Height = 16,
+                RenderTransformOrigin = new Point(.5, .5),
+                RenderTransform = new RotateTransform(icon == "height" ? 90 : 0)
+            };
+            path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding
+            {
+                Path = new PropertyPath(TextBlock.ForegroundProperty),
+                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(MenuItem), 1)
+            });
+            return path;
+        }
+        return new TextBlock { Text = icon, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 15 };
+    }
+
     void ShowMenu()
     {
         var menu = ContextMenu;
@@ -123,23 +148,37 @@ sealed partial class StickerWindow : Window
         menu.PlacementTarget = this;
         menu.Placement = PlacementMode.MousePoint;
         menu.Items.Clear();
-        void Add(string title, Action action, bool selected = false)
+        void Divide() => menu.Items.Add(new Separator { Style = (Style)FindResource("MenuDivider") });
+        MenuItem Item(string title, string icon, string shortcut = "")
         {
-            var item = new MenuItem { Header = title, IsChecked = selected };
-            item.Click += (_, _) => action();
+            var item = new MenuItem
+            {
+                Header = title,
+                Icon = MenuIcon(icon),
+                InputGestureText = shortcut,
+                Style = (Style)FindResource("StickerMenuItem")
+            };
             menu.Items.Add(item);
+            return item;
         }
-        Add(editing ? "完成编辑" : "编辑", () => Edit(!editing));
-        menu.Items.Add(new Separator());
+        void Add(string title, string icon, Action action, bool selected = false, string shortcut = "")
+        {
+            var item = Item(title, icon, shortcut);
+            item.IsChecked = selected;
+            item.Click += (_, _) => action();
+        }
+        Add(editing ? "完成编辑" : "编辑", editing ? "\uE73E" : "\uE70F", () => Edit(!editing),
+            shortcut: editing ? "Esc" : "双击");
+        Divide();
         switch (note.Kind)
         {
             case Kind.Note:
-                Add("插入图片…", () => { Edit(true); PickImage(InsertImage); });
-                Add("锁定列宽", ToggleWidth, note.ColumnWidth != null);
-                Add("锁定行高", ToggleHeight, note.LineHeight != null);
+                Add("插入图片…", "\uEB9F", () => { Edit(true); PickImage(InsertImage); });
+                Add("锁定列宽", "width", ToggleWidth, note.ColumnWidth != null);
+                Add("锁定行高", "height", ToggleHeight, note.LineHeight != null);
                 break;
             case Kind.Todo:
-                Add("添加待办", () =>
+                Add("添加待办", "\uE710", () =>
                 {
                     bool createOnEdit = !editing && tasks.Children.Count == 0;
                     Edit(true);
@@ -147,28 +186,36 @@ sealed partial class StickerWindow : Window
                 });
                 break;
             case Kind.Board:
-                foreach (var (name, mode) in new[] { ("画笔", Tool.Pen), ("直线", Tool.Line),
-                    ("文字", Tool.Text), ("图片", Tool.Image), ("选择", Tool.Select), ("橡皮", Tool.Erase) })
-                    Add(name, () => { Edit(true); Choose(mode); }, editing && tool == mode);
+                foreach (var (name, icon, mode) in new[] { ("画笔", "\uED63", Tool.Pen), ("直线", "\uE738", Tool.Line),
+                    ("文字", "\uE8D2", Tool.Text), ("图片", "\uEB9F", Tool.Image),
+                    ("选择", "\uE8B0", Tool.Select), ("橡皮", "\uE75C", Tool.Erase) })
+                    Add(name, icon, () => { Edit(true); Choose(mode); }, editing && tool == mode);
                 break;
         }
         if (editing && Keyboard.FocusedElement is TextBoxBase target)
         {
-            menu.Items.Add(new Separator());
-            foreach (var command in new[] { ApplicationCommands.Cut, ApplicationCommands.Copy,
-                ApplicationCommands.Paste, ApplicationCommands.SelectAll })
-                menu.Items.Add(new MenuItem { Command = command, CommandTarget = target });
+            Divide();
+            foreach (var (label, icon, key, command) in new[] {
+                ("剪切", "\uE8C6", "Ctrl+X", ApplicationCommands.Cut),
+                ("复制", "\uE8C8", "Ctrl+C", ApplicationCommands.Copy),
+                ("粘贴", "\uE77F", "Ctrl+V", ApplicationCommands.Paste),
+                ("全选", "\uE8B3", "Ctrl+A", ApplicationCommands.SelectAll) })
+            {
+                var item = Item(label, icon, key);
+                item.Command = command;
+                item.CommandTarget = target;
+            }
         }
-        menu.Items.Add(new Separator());
-        Add("设置中心…", () => manager.Settings(note));
-        Add("收起贴纸", () => { hidden = true; Close(); });
+        Divide();
+        Add("设置中心…", "\uE713", () => manager.Settings(note));
+        Add("收起贴纸", "\uE74A", () => { hidden = true; Close(); });
         menu.IsOpen = true;
     }
     void Down(object sender, MouseButtonEventArgs e)
     {
-        if (editing || e.Source is CheckBox || e.Source is ScrollBar) return;
+        if (editing || e.Source is CheckBox or ScrollBar or Thumb) return;
         for (var child = e.OriginalSource as Visual; child != null; child = VisualTreeHelper.GetParent(child) as Visual)
-            if (child is CheckBox or ScrollBar) return;
+            if (child is CheckBox or ScrollBar or Thumb) return;
         e.Handled = true;
         if (e.ClickCount == 2)
         {

@@ -5,6 +5,7 @@ sealed partial class StickerWindow
 {
     readonly StackPanel tasks = new() { Margin = new Thickness(8) };
 
+    bool removedOnBackspace;
     void InitTasks()
     {
         surface.Children.Add(new ScrollViewer { Content = tasks, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
@@ -45,6 +46,21 @@ sealed partial class StickerWindow
         FocusTask(visibleIndex);
     }
 
+    void RemoveEmptyTask(TodoItem item)
+    {
+        int index = note.Tasks.TakeWhile(t => t != item).Count(t => t.Archived == null);
+        if (!note.Tasks.Remove(item)) return;
+        tasks.Children.RemoveAt(index);
+        Changed();
+        if (tasks.Children.Count == 0)
+        {
+            Edit(false);
+            return;
+        }
+        if (index == 0) ((Border)tasks.Children[0]).BorderThickness = new Thickness(0);
+        FocusTask(Math.Max(0, index - 1));
+    }
+
     public void RefreshTasks()
     {
         tasks.Children.Clear();
@@ -74,10 +90,21 @@ sealed partial class StickerWindow
         field.TextChanged += (_, _) => { item.Text = field.Text; Changed(); };
         field.PreviewKeyDown += (_, e) =>
         {
-            // IME composition uses Key.ImeProcessed. Only a direct Enter creates a row.
-            if (e.Key != Key.Enter || !editing) return;
-            e.Handled = true;
-            InsertTask(item);
+            if (!editing) return;
+            if (!e.IsRepeat) removedOnBackspace = false;
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                InsertTask(item);
+            }
+            else if (e.Key == Key.Back && Keyboard.Modifiers == ModifierKeys.None &&
+                     (field.Text.Length == 0 || removedOnBackspace))
+            {
+                e.Handled = true;
+                if (e.IsRepeat) return;
+                removedOnBackspace = true;
+                RemoveEmptyTask(item);
+            }
         };
         void StyleTask()
         {
