@@ -41,6 +41,30 @@ public partial class App : Application
         foreach (var kind in Enum.GetValues<Kind>())
             create.DropDownItems.Add("新建" + WindowManager.Label(kind), null, (_, _) => manager.Create(kind));
         menu.Items.Add(create);
+        var groups = new Forms.ToolStripMenuItem("切换贴纸组");
+        menu.Items.Add(groups);
+        groups.DropDown.MinimumSize = new System.Drawing.Size(162, 0);
+        void RefreshGroups()
+        {
+            var current = manager.CurrentGroup;
+            var label = new System.Globalization.StringInfo(current.Name);
+            groups.Text = "贴纸组 · " + (label.LengthInTextElements > 16 ? label.SubstringByTextElements(0, 16) + "…" : current.Name);
+            var entries = groups.DropDownItems;
+            foreach (var group in manager.Groups)
+            {
+                var entry = entries.OfType<Forms.ToolStripMenuItem>().FirstOrDefault(item => Equals(item.Tag, group.Id));
+                if (entry == null)
+                {
+                    entry = new Forms.ToolStripMenuItem(group.Name) { Tag = group.Id, ToolTipText = group.Name };
+                    entry.Click += (_, _) => manager.SwitchGroup(group.Id);
+                    entries.Add(entry);
+                    TrayMenuRenderer.Pad(entry, groups.DropDown);
+                }
+                entry.Checked = current.Id == group.Id;
+            }
+        }
+        RefreshGroups();
+        menu.Opening += (_, _) => RefreshGroups();
         menu.Items.Add("设置中心", null, (_, _) => manager.Settings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 TinyNote", null, (_, _) => Shutdown());

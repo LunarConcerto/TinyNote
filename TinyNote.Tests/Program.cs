@@ -146,6 +146,101 @@ class Program
             }
         }
     }
+    static MenuItem MoveMenu(StickerWindow window)
+    {
+        window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+        { RoutedEvent = UIElement.PreviewMouseRightButtonUpEvent });
+        Pump();
+        var move = window.ContextMenu.Items.OfType<MenuItem>().Single(i => i.Header as string == "移动到贴纸组");
+        move.IsSubmenuOpen = true;
+        Pump();
+        Require(((MenuItem)move.Items[0]).IsVisible, "group submenu renders");
+        return move;
+    }
+
+    static void CheckGroupMenus(App app)
+    {
+        var sticker = app.Windows.OfType<StickerWindow>().First();
+        var move = MoveMenu(sticker);
+        var create = (MenuItem)move.Items[0];
+        sticker.ContextMenu.IsOpen = false;
+        var dialogTest = app.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = app.Windows.OfType<GroupNameDialog>().Single();
+            try
+            {
+                var input = Controls<TextBox>(dialog).Single();
+                var confirm = Controls<Button>(dialog).Single(b => b.IsDefault);
+                input.Text = "   ";
+                Require(!confirm.IsEnabled, "ignore whitespace group name");
+                input.Text = " 默认 ";
+                Require(!confirm.IsEnabled, "reject duplicate name");
+                input.Text = "  工作  ";
+                Require(confirm.IsEnabled, "accept group name");
+                confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally { if (dialog.IsVisible) dialog.Close(); }
+        }, DispatcherPriority.ApplicationIdle);
+        create.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        dialogTest.Task.GetAwaiter().GetResult();
+        Pump();
+        Require(!sticker.IsVisible && app.Windows.OfType<StickerWindow>().Count() == 3, "new group hides moved sticker immediately");
+        app.Menu.Show(240, 240);
+        Pump();
+        var trayGroups = (System.Windows.Forms.ToolStripMenuItem)app.Menu.Items[1];
+        var entries = trayGroups.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
+        Require(entries.Length == 2 && entries[0].Checked && entries[1].Text == "工作", "tray shows default and new group");
+        app.Menu.Close();
+        entries[1].PerformClick();
+        Pump();
+        var moved = app.Windows.OfType<StickerWindow>().Single();
+        Require(moved.Title == sticker.Title, "tray switch shows only selected group");
+        var back = MoveMenu(moved).Items.OfType<MenuItem>().Single(i => Equals(i.Tag, Guid.Empty));
+        moved.ContextMenu.IsOpen = false;
+        back.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Pump();
+        Require(!app.Windows.OfType<StickerWindow>().Any(), "move to existing group leaves empty desktop");
+        entries[0].PerformClick();
+        Pump();
+        Require(app.Windows.OfType<StickerWindow>().Count() == 4, "return to default group");
+    }
+
+    static void CheckGroups(string root)
+    {
+        using var store = new Store(Path.Combine(root, "Groups"));
+        var id = Guid.NewGuid();
+        store.Write("notes", id, new { Id = id, Name = "旧记事本" });
+        using (var owner = new WindowManager(store))
+        {
+            owner.Start(); Pump();
+            var legacy = owner.Notes.Single();
+            Require(owner.CurrentGroup == StickerGroup.Default && owner.IsOpen(legacy), "load pre-group data");
+            var w = Application.Current.Windows.OfType<StickerWindow>().Single();
+            Edit(w, true);
+            Get<RichTextBox>(w, "editor").AppendText("未保存的编辑");
+            owner.CreateGroupAndMove(legacy, "旅行");
+            Require(!owner.IsOpen(legacy) && legacy.Paragraphs.SelectMany(p => p).Any(t => t.Text.Contains("未保存")), "flush pending edits on move");
+            owner.Create(Kind.Board);
+            var board = owner.Notes.Last();
+            MenuAction(Application.Current.Windows.OfType<StickerWindow>().Single(), "收起贴纸");
+            owner.SwitchGroup(legacy.GroupId);
+            owner.Open(board);
+            Require(!owner.IsOpen(board), "cannot show a sticker from an inactive group");
+            owner.Create(Kind.Todo);
+            var todo = owner.Notes.Last();
+            Require(todo.GroupId == legacy.GroupId && owner.IsOpen(todo) && owner.IsOpen(legacy), "new sticker joins selected group");
+            owner.SwitchGroup(Guid.Empty);
+            Require(!owner.IsOpen(board) && !owner.IsOpen(legacy) && !owner.IsOpen(todo), "manual hiding survives switching");
+            owner.SwitchGroup(legacy.GroupId);
+            foreach (var window in Application.Current.Windows.OfType<StickerWindow>().ToArray()) window.Close();
+        }
+        using var restored = new WindowManager(store);
+        restored.Start(); Pump();
+        Require(restored.CurrentGroup.Name == "旅行" && restored.Groups.Count() == 2 &&
+            restored.Notes.Count(restored.IsOpen) == 2 && restored.IsOpen(restored.Notes.First(n => n.Id == id)), "restart restores selected group and membership");
+        foreach (var window in Application.Current.Windows.OfType<StickerWindow>().ToArray()) window.Close();
+    }
+
     [STAThread]
     static int Main()
     {
@@ -161,10 +256,12 @@ class Program
             var menu = (System.Windows.Forms.ToolStripMenuItem)app.Menu.Items[0];
             Require(menu.DropDownItems.Count == 3, "tray submenu");
             foreach (System.Windows.Forms.ToolStripItem child in menu.DropDownItems) child.PerformClick();
-            app.Menu.Items[1].PerformClick();
+            app.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "设置中心").PerformClick();
             Pump();
             Require(app.Windows.Count == 5, "tray opens all editors and settings");
+            CheckGroupMenus(app);
             foreach (Window window in app.Windows.Cast<Window>().ToList()) window.Close();
+            CheckGroups(scratch.FullName);
             var now = DateTimeOffset.UtcNow;
             var task = new TodoItem();
             var todo = new Sticker { Kind = Kind.Todo, Tasks = [task] };
@@ -277,7 +374,7 @@ class Program
             restored.Start(); Pump();
             Require(app.Windows.Count == 3 && Get<InkCanvas>(Find(Kind.Board), "board").Strokes.Count == 1, "restart three windows");
             foreach (Window w in app.Windows.Cast<Window>().ToList()) w.Close();
-            app.Menu.Items[3].PerformClick();
+            app.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "退出 TinyNote").PerformClick();
             Pump();
             return 0;
         }

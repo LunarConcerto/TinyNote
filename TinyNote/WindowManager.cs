@@ -6,6 +6,11 @@ sealed class WindowManager(Store store) : IDisposable
     public List<Sticker> Notes { get; } = store.Load<Sticker>("notes").ToList();
     public double Hours { get; private set; } = store.Load<double>("settings").DefaultIfEmpty(24).First();
     readonly Dictionary<Guid, StickerWindow> windows = [];
+    GroupState groups = store.Load<GroupState>("sticker_groups").FirstOrDefault() ?? new(Guid.Empty, []);
+    public IEnumerable<StickerGroup> Groups => groups.Custom.Prepend(StickerGroup.Default);
+    public StickerGroup CurrentGroup => GroupById(groups.Selected);
+    public StickerGroup GroupById(Guid id) => Groups.FirstOrDefault(g => g.Id == id) ?? StickerGroup.Default;
+    bool switching;
     SettingsWindow? settings;
     Hotkeys? hotkeys;
     public Hotkeys Hotkeys => hotkeys ??= new Hotkeys(store, RunShortcut);
@@ -25,15 +30,78 @@ sealed class WindowManager(Store store) : IDisposable
     public void Start()
     {
         _ = Hotkeys;
+        groups = groups with { Selected = CurrentGroup.Id };
+        foreach (var note in Notes) note.GroupId = GroupById(note.GroupId).Id;
         Check();
-        foreach (var note in Notes)
-            if (store.Position(note.Id)?.Visible != false) Open(note);
+        RestoreCurrentGroup();
         if (Notes.Count == 0) Create(Kind.Note);
     }
+    void RestoreCurrentGroup()
+    {
+        foreach (var note in Notes)
+            if (note.GroupId == groups.Selected && store.Position(note.Id)?.Visible != false)
+                Open(note);
+    }
+
+    public void SwitchGroup(Guid id)
+    {
+        if (id == groups.Selected || !Groups.Any(g => g.Id == id)) return;
+        var next = groups with { Selected = id };
+        store.Write("sticker_groups", Guid.Empty, next);
+        switching = true;
+        try
+        {
+            // Closing without the user's "收起" flag flushes edits and preserves visibility within the group.
+            foreach (var window in windows.Values.ToArray()) window.Close();
+            groups = next;
+            RestoreCurrentGroup();
+        }
+        finally
+        {
+            switching = false;
+            settings?.RefreshNotes();
+        }
+    }
+
+    public string? ValidateGroupName(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return "请输入贴纸组名称。";
+        return Groups.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase))
+            ? "已有同名贴纸组，请换一个名称。" : null;
+    }
+
+    public void CreateGroupAndMove(Sticker note, string name)
+    {
+        if (ValidateGroupName(name) is { } error) throw new ArgumentException(error, nameof(name));
+        var group = new StickerGroup(Guid.NewGuid(), name.Trim());
+        Move(note, group.Id, groups with { Custom = [.. groups.Custom, group] });
+    }
+
+    public void MoveToGroup(Sticker note, Guid id)
+    {
+        if (id != note.GroupId && Groups.Any(g => g.Id == id)) Move(note, id, groups);
+    }
+
+    void Move(Sticker note, Guid id, GroupState next)
+    {
+        var window = windows.GetValueOrDefault(note.Id);
+        window?.Flush();
+        var previous = note.GroupId;
+        note.GroupId = id;
+        try { store.SaveGroupMove(next, note); }
+        catch { note.GroupId = previous; throw; }
+        groups = next;
+        if (id != groups.Selected) window?.Close();
+        else if (store.Position(note.Id)?.Visible != false) Open(note);
+        settings?.RefreshNotes();
+    }
+
     public void Create(Kind kind)
     {
         var note = new Sticker
         {
+            GroupId = groups.Selected,
             Kind = kind,
             Name = $"{Label(kind)} {1 + Notes.Count(n => n.Kind == kind)}",
             Color = kind switch { Kind.Board => "#E4EEFF", Kind.Todo => "#D9F5E6", _ => "#FFF1C7" }
@@ -47,12 +115,13 @@ sealed class WindowManager(Store store) : IDisposable
     }
     public void Open(Sticker note, bool fallback = false)
     {
+        if (note.GroupId != groups.Selected) return;
         if (windows.TryGetValue(note.Id, out var existing)) { existing.Activate(); return; }
         var window = new StickerWindow(this, note, fallback);
         windows.Add(note.Id, window);
-        window.Closed += (_, _) => { windows.Remove(note.Id); settings?.RefreshNotes(); };
+        window.Closed += (_, _) => { windows.Remove(note.Id); if (!switching) settings?.RefreshNotes(); };
         window.Show();
-        settings?.RefreshNotes();
+        if (!switching) settings?.RefreshNotes();
     }
     public void ApplyAppearance(Sticker note)
     {

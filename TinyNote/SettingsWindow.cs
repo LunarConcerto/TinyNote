@@ -4,19 +4,23 @@ namespace TinyNote;
 
 internal sealed partial class SettingsWindow
 {
+    readonly TextBlock currentGroupTitle = Section("我的贴纸");
     StackPanel Management()
     {
         var create = Actions(Enum.GetValues<Kind>().Select(kind =>
             ActionButton("＋ " + WindowManager.Label(kind), () => manager.Create(kind))).ToArray());
         var page = new StackPanel();
-        page.Children.Add(Card(Setting("新建贴纸", create)));
-        page.Children.Add(Section("我的贴纸"));
+        page.Children.Add(Card(Setting("新建贴纸", create, "加入当前贴纸组")));
+        page.Children.Add(currentGroupTitle);
         page.Children.Add(Card(notes));
         return page;
     }
 
     public void RefreshNotes()
     {
+        currentGroupTitle.Text = $"我的贴纸   ·   当前组：{manager.CurrentGroup.Name}";
+        currentGroupTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+        currentGroupTitle.ToolTip = manager.CurrentGroup.Name;
         notes.Children.Clear();
         foreach (var note in manager.Notes)
         {
@@ -27,9 +31,16 @@ internal sealed partial class SettingsWindow
                 _ => Symbol("\uED63", "#93B6FF", "#283954")
             };
             var open = manager.IsOpen(note);
+            var group = manager.GroupById(note.GroupId);
+            bool current = group.Id == manager.CurrentGroup.Id;
             var actions = Actions(ActionButton("外观", () => SelectSticker(note)),
-                ActionButton(open ? "定位" : "打开", () => manager.Open(note)));
-            notes.Children.Add(Setting(note.Name, actions, open ? "已显示" : "已收起", notes.Children.Count != 0, icon));
+                ActionButton(!current ? "切换并打开" : open ? "定位" : "打开", () =>
+                {
+                    if (!current) manager.SwitchGroup(note.GroupId);
+                    manager.Open(note);
+                }));
+            var status = !current ? "未选中" : open ? "已显示" : "已收起";
+            notes.Children.Add(Setting(note.Name, actions, $"{group.Name}  ·  {status}", notes.Children.Count != 0, icon));
         }
     }
 

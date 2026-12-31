@@ -18,6 +18,12 @@ static class Backdrop
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
             "EnableTransparency", 1) is 1;
 
+    public static void DarkTitle(Window window)
+    {
+        int dark = 1;
+        DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref dark, sizeof(int));
+    }
+
     public static bool HideBorder(Window window)
     {
         // DWMWA_BORDER_COLOR / DWMWA_COLOR_NONE

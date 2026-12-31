@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using static TinyNote.Ui;
 
@@ -18,18 +16,11 @@ internal sealed partial class SettingsWindow : Window
     readonly string version = typeof(App).Assembly.GetName().Version!.ToString(3);
     const string Repository = "https://github.com/LunarConcerto/TinyNote";
 
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(nint window, int key, ref int value, int size);
-
     public SettingsWindow(WindowManager manager)
     {
         this.manager = manager;
         InitializeComponent();
-        SourceInitialized += (_, _) =>
-        {
-            int dark = 1;
-            DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref dark, sizeof(int));
-        };
+        SourceInitialized += (_, _) => Backdrop.DarkTitle(this);
         using var stream = typeof(App).Assembly.GetManifestResourceStream(typeof(App), "TinyNote.ico")!;
         var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         Icon = Brand.Source = icon.Frames.MaxBy(f => f.PixelWidth);

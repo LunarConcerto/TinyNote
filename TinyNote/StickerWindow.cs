@@ -207,6 +207,35 @@ sealed partial class StickerWindow : Window
             }
         }
         Divide();
+        var move = Item("移动到贴纸组", "\uE8DE");
+        var create = new MenuItem
+        {
+            Header = "新建贴纸组…",
+            Icon = MenuIcon("\uE710"),
+            Style = move.Style
+        };
+        create.Click += (_, _) =>
+        {
+            var prompt = new GroupNameDialog(manager) { Owner = this };
+            if (prompt.ShowDialog() == true)
+                manager.CreateGroupAndMove(note, prompt.GroupName);
+        };
+        move.Items.Add(create);
+        move.Items.Add(new Separator { Style = (Style)FindResource("MenuDivider") });
+        foreach (var group in manager.Groups)
+        {
+            var destination = new MenuItem
+            {
+                Header = new TextBlock { Text = group.Name, MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis },
+                Icon = MenuIcon("\uE8B7"),
+                Style = move.Style,
+                IsChecked = group.Id == note.GroupId,
+                ToolTip = group.Name,
+                Tag = group.Id
+            };
+            destination.Click += (_, _) => manager.MoveToGroup(note, group.Id);
+            move.Items.Add(destination);
+        }
         Add("设置中心…", "\uE713", () => manager.Settings(note));
         Add("收起贴纸", "\uE74A", () => { hidden = true; Close(); });
         menu.IsOpen = true;
@@ -275,7 +304,7 @@ sealed partial class StickerWindow : Window
         debounce.Stop(); debounce.Start();
     }
     void Changed() { dirty = true; Schedule(); }
-    void Flush()
+    internal void Flush()
     {
         debounce.Stop();
         if (!loaded) return;

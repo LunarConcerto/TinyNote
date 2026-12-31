@@ -23,9 +23,18 @@ public sealed record InlinePart(string Text, Guid? Image = null);
 public sealed record BoardObject(double X, double Y, double Width, double Height, string Text, Guid? Image);
 public sealed record Layout(double X, double Y, double Width, double Height, bool Visible);
 
+public sealed record StickerGroup(Guid Id, string Name)
+{
+    public static readonly StickerGroup Default = new(Guid.Empty, "默认");
+}
+
+sealed record GroupState(Guid Selected, List<StickerGroup> Custom);
+
 public sealed class Sticker
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    // Stickers saved before groups existed naturally deserialize into the default group.
+    public Guid GroupId { get; set; }
     public Kind Kind { get; set; }
     public string Name { get; set; } = "";
     public string Color { get; set; } = "#FFF1C7";

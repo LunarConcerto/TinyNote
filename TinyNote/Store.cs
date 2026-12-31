@@ -17,6 +17,7 @@ sealed class Store : IDisposable
         cmd.CommandText = """
             CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER);
             CREATE TABLE IF NOT EXISTS layouts(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS sticker_groups(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS hotkeys(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             """;
@@ -37,9 +38,17 @@ sealed class Store : IDisposable
         return cmd.ExecuteScalar() is string data ? JsonSerializer.Deserialize<Layout>(data) : null;
     }
     public void Save(Sticker s) => Write("notes", s.Id, s);
-    public void Write(string table, Guid id, object value)
+    public void SaveGroupMove(GroupState groups, Sticker note)
+    {
+        using var transaction = db.BeginTransaction();
+        Write("sticker_groups", Guid.Empty, groups, transaction);
+        Write("notes", note.Id, note, transaction);
+        transaction.Commit();
+    }
+    public void Write(string table, Guid id, object value, SqliteTransaction? transaction = null)
     {
         using var cmd = db.CreateCommand();
+        cmd.Transaction = transaction;
         cmd.CommandText = table == "notes"
             ? "INSERT INTO notes VALUES($id,$data,1) ON CONFLICT(id) DO UPDATE SET data=$data, revision=revision+1"
             : $"INSERT OR REPLACE INTO {table} VALUES($id,$data)";

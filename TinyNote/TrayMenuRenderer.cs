@@ -27,10 +27,16 @@ sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
         {
             if (item is ToolStripMenuItem entry)
             {
-                entry.Padding = new Padding(Scale(menu, 14), Scale(menu, 6), Scale(menu, 32), Scale(menu, 6));
+                Pad(entry, menu);
                 if (entry.HasDropDownItems && entry.DropDown is ToolStripDropDownMenu child) Apply(child);
             }
         }
+    }
+
+    public static void Pad(ToolStripMenuItem item, ToolStrip menu)
+    {
+        if (!SystemInformation.HighContrast)
+            item.Padding = new Padding(Scale(menu, 14), Scale(menu, 6), Scale(menu, 32), Scale(menu, 6));
     }
 
     protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Paper);
@@ -51,7 +57,16 @@ sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
     {
         var bounds = new Rectangle(Scale(e.ToolStrip, 14), 0, e.Item.Width - Scale(e.ToolStrip, 34), e.Item.Height);
         TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, bounds, e.Item.Selected ? Active : Ink,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        if (e.Item is ToolStripMenuItem { Checked: true })
+        {
+            int x = e.Item.Width - Scale(e.ToolStrip, 22), y = e.Item.Height / 2;
+            using var pen = new Pen(Active, Scale(e.ToolStrip, 2));
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.DrawLines(pen, new System.Drawing.Point[] {
+                new(x, y), new(x + Scale(e.ToolStrip, 4), y + Scale(e.ToolStrip, 4)),
+                new(x + Scale(e.ToolStrip, 11), y - Scale(e.ToolStrip, 4)) });
+        }
     }
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
     {
