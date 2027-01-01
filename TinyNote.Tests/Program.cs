@@ -65,6 +65,13 @@ class Program
     static void Enter(TextBox field) => Press(field, Key.Enter);
     static void Press(TextBox field, Key input, bool handled = true)
     {
+        // Synthetic key events still read the real desktop's modifier state.
+        for (int i = 0; i < 100 && Keyboard.Modifiers != ModifierKeys.None; i++)
+        {
+            System.Threading.Thread.Sleep(20);
+            Pump();
+        }
+        Require(Keyboard.Modifiers == ModifierKeys.None, "keyboard modifiers released");
         var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field), 0, input)
         { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         field.RaiseEvent(key);
@@ -123,15 +130,15 @@ class Program
             Pump();
             settings.UpdateLayout();
             Require(settings.Body.Content is StackPanel && settings.Heading.Text.Length > 0, $"settings page {i}");
+            if (i == 0)
+                Require(Controls<ComboBox>(settings.Body).Single().Text == "默认", "management group picker");
             if (i == 1)
             {
-                var picker = Controls<ComboBox>(settings.Body).Single();
-                Require(picker.Text == "Todo 1", "selected name in appearance picker");
-                picker.IsDropDownOpen = true;
-                Pump();
-                var option = (ComboBoxItem)picker.ItemContainerGenerator.ContainerFromIndex(0);
-                Require(Controls<TextBlock>(option).Any(t => t.Text == "记事本 1"), "sticker names in dropdown");
-                picker.IsDropDownOpen = false;
+                Require(!Controls<ComboBox>(settings.Body).Any(), "defaults have no sticker picker");
+                var previous = manager.Notes.Select(n => n.Opacity).ToArray();
+                Controls<Slider>(settings.Body).Single().Value = .47;
+                Require(manager.Defaults.Opacity == .47 && manager.Notes.Select(n => n.Opacity).SequenceEqual(previous),
+                    "global opacity leaves existing stickers alone");
             }
             if (i == 3)
             {
@@ -188,6 +195,25 @@ class Program
         app.Menu.Show(240, 240);
         Pump();
         var trayGroups = (System.Windows.Forms.ToolStripMenuItem)app.Menu.Items[1];
+        void CheckSubmenus()
+        {
+            foreach (var parent in app.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Where(x => x.HasDropDownItems))
+            {
+                parent.ShowDropDown();
+                Pump();
+                var child = parent.DropDown.Bounds;
+                var root = app.Menu.Bounds;
+                int gap = Math.Max(child.Left - root.Right, root.Left - child.Right);
+                Require(gap >= -2 && gap <= 0, $"adjacent tray submenu {parent.Text} gap {gap}");
+                parent.HideDropDown();
+            }
+        }
+        CheckSubmenus();
+        app.Menu.Close();
+        var screen = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+        app.Menu.Show(screen.Right - 4, screen.Top + 80);
+        Pump();
+        CheckSubmenus();
         var entries = trayGroups.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
         Require(entries.Length == 2 && entries[0].Checked && entries[1].Text == "工作", "tray shows default and new group");
         app.Menu.Close();
@@ -195,11 +221,30 @@ class Program
         Pump();
         var moved = app.Windows.OfType<StickerWindow>().Single();
         Require(moved.Title == sticker.Title, "tray switch shows only selected group");
+        System.Windows.Forms.ToolStripItem Toggle(string title)
+        {
+            app.Menu.Show(240, 240);
+            Pump();
+            var result = app.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == title);
+            app.Menu.Close();
+            return result;
+        }
+        MenuAction(moved, "收起贴纸");
+        Toggle("显示全部").PerformClick();
+        Pump();
+        Require(app.Windows.OfType<StickerWindow>().Count() == 1, "manual collapse all changes tray action");
+        Toggle("收起全部").PerformClick();
+        Pump();
+        Require(!app.Windows.OfType<StickerWindow>().Any(), "collapse from tray");
+        Toggle("显示全部").PerformClick();
+        Pump();
+        moved = app.Windows.OfType<StickerWindow>().Single();
         var back = MoveMenu(moved).Items.OfType<MenuItem>().Single(i => Equals(i.Tag, Guid.Empty));
         moved.ContextMenu.IsOpen = false;
         back.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Pump();
         Require(!app.Windows.OfType<StickerWindow>().Any(), "move to existing group leaves empty desktop");
+        Require(!Toggle("显示全部").Enabled, "empty group disables show all");
         entries[0].PerformClick();
         Pump();
         Require(app.Windows.OfType<StickerWindow>().Count() == 4, "return to default group");
@@ -226,9 +271,40 @@ class Program
             owner.SwitchGroup(legacy.GroupId);
             owner.Open(board);
             Require(!owner.IsOpen(board), "cannot show a sticker from an inactive group");
+            owner.Settings(); Pump();
+            var settings = Application.Current.Windows.OfType<SettingsWindow>().Single();
+            var picker = Controls<ComboBox>(settings.Body).Single();
+            picker.SelectedIndex = 0; Pump();
+            Require(owner.CurrentGroup.Name == "旅行" && owner.IsOpen(legacy) && !owner.IsOpen(board)
+                && Controls<TextBlock>(settings.Body).Any(t => t.Text == board.Name), "filter without switching desktop");
+            settings.Close();
+            owner.Defaults.Color = "#E4EEFF";
+            owner.Defaults.Opacity = .59;
+            owner.SaveDefaults();
             owner.Create(Kind.Todo);
             var todo = owner.Notes.Last();
             Require(todo.GroupId == legacy.GroupId && owner.IsOpen(todo) && owner.IsOpen(legacy), "new sticker joins selected group");
+            Require(todo.Color == "#E4EEFF" && todo.Opacity == .59, "new sticker inherits defaults");
+            var todoWindow = Application.Current.Windows.OfType<StickerWindow>().Single(x => x.Title.StartsWith("Todo"));
+            todoWindow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+            { RoutedEvent = UIElement.PreviewMouseRightButtonUpEvent });
+            Pump();
+            var appearance = todoWindow.ContextMenu.Items.OfType<MenuItem>().Single(i => i.Header as string == "贴纸外观");
+            appearance.IsSubmenuOpen = true;
+            Pump();
+            var control = (StackPanel)appearance.Items.OfType<MenuItem>().Single(i => i.Header is StackPanel).Header;
+            var slider = control.Children.OfType<Slider>().Single();
+            Require(slider.IsVisible, "opacity slider visible in submenu");
+            slider.Value = .77;
+            var pink = appearance.Items.OfType<MenuItem>().Single(i => i.Header as string == "樱花粉");
+            todoWindow.ContextMenu.IsOpen = false;
+            pink.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Require(todo.Color == "#FFE4E9" && todo.Opacity == .77 && owner.Defaults.Opacity == .59,
+                "sticker appearance independent of defaults");
+            owner.ToggleAll();
+            Require(!owner.AnyVisible && store.Position(todo.Id)?.Visible == false, "collapse persisted");
+            owner.ToggleAll();
+            Require(owner.IsOpen(legacy) && owner.IsOpen(todo) && !owner.IsOpen(board), "show all scoped to desktop");
             owner.SwitchGroup(Guid.Empty);
             Require(!owner.IsOpen(board) && !owner.IsOpen(legacy) && !owner.IsOpen(todo), "manual hiding survives switching");
             owner.SwitchGroup(legacy.GroupId);
@@ -236,6 +312,9 @@ class Program
         }
         using var restored = new WindowManager(store);
         restored.Start(); Pump();
+        var local = restored.Notes.Single(n => n.Kind == Kind.Todo);
+        Require(local.Opacity == .77 && local.Color == "#FFE4E9" && restored.Defaults.Opacity == .59 &&
+            restored.Defaults.Color == "#E4EEFF", "persist appearance and defaults separately");
         Require(restored.CurrentGroup.Name == "旅行" && restored.Groups.Count() == 2 &&
             restored.Notes.Count(restored.IsOpen) == 2 && restored.IsOpen(restored.Notes.First(n => n.Id == id)), "restart restores selected group and membership");
         foreach (var window in Application.Current.Windows.OfType<StickerWindow>().ToArray()) window.Close();
@@ -345,10 +424,10 @@ class Program
             var item = manager.Notes.Last().Tasks.First();
             Require(item.Completed != null, "todo check");
             item.Completed = now.AddDays(-2);
-            manager.Settings(manager.Notes.Last()); Pump(); manager.Check();
+            manager.Settings(); Pump(); manager.Check();
             Require(app.Windows.OfType<SettingsWindow>().Count() == 1, "single settings window");
             var settings = app.Windows.OfType<SettingsWindow>().Single();
-            Require(settings.Nav.SelectedIndex == 1, "open selected sticker appearance");
+            Require(settings.Nav.SelectedIndex == 0, "settings opens management");
             var todoNote = manager.Notes.Last();
             todoNote.Pinned = false; todoNote.Color = "#FFE4E9";
             manager.ApplyAppearance(todoNote); Pump();

@@ -36,7 +36,10 @@ sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
     public static void Pad(ToolStripMenuItem item, ToolStrip menu)
     {
         if (!SystemInformation.HighContrast)
-            item.Padding = new Padding(Scale(menu, 14), Scale(menu, 6), Scale(menu, 32), Scale(menu, 6));
+            // WinForms includes horizontal item padding in the submenu's launch position.
+            item.Padding = item.HasDropDownItems
+                ? new Padding(0, Scale(menu, 6), 0, Scale(menu, 6))
+                : new Padding(Scale(menu, 14), Scale(menu, 6), Scale(menu, 32), Scale(menu, 6));
     }
 
     protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Paper);
@@ -56,7 +59,7 @@ sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         var bounds = new Rectangle(Scale(e.ToolStrip, 14), 0, e.Item.Width - Scale(e.ToolStrip, 34), e.Item.Height);
-        TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, bounds, e.Item.Selected ? Active : Ink,
+        TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, bounds, !e.Item.Enabled ? Color.Gray : e.Item.Selected ? Active : Ink,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         if (e.Item is ToolStripMenuItem { Checked: true })
         {

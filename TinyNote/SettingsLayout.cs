@@ -9,7 +9,7 @@ internal sealed partial class SettingsWindow : Window
     enum Page { Stickers, Appearance, Archive, Shortcuts, About }
     readonly WindowManager manager;
     readonly StackPanel notes = new(), archive = new(), appearance = new();
-    readonly ComboBox stickerPicker = new() { DisplayMemberPath = nameof(Sticker.Name), Width = 205 };
+    readonly ComboBox groupPicker = new() { DisplayMemberPath = nameof(StickerGroup.Name), Width = 205 };
     readonly ComboBox source = new() { Width = 164 };
     readonly TextBox query = new();
     readonly StackPanel[] pages;

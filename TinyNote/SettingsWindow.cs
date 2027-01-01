@@ -4,25 +4,39 @@ namespace TinyNote;
 
 internal sealed partial class SettingsWindow
 {
-    readonly TextBlock currentGroupTitle = Section("我的贴纸");
+    Guid? lastDesktop;
+    readonly TextBlock desktopGroup = Label("", 12, "#ABB0BC");
     StackPanel Management()
     {
         var create = Actions(Enum.GetValues<Kind>().Select(kind =>
             ActionButton("＋ " + WindowManager.Label(kind), () => manager.Create(kind))).ToArray());
         var page = new StackPanel();
-        page.Children.Add(Card(Setting("新建贴纸", create, "加入当前贴纸组")));
-        page.Children.Add(currentGroupTitle);
-        page.Children.Add(Card(notes));
+        AutomationProperties.SetName(groupPicker, "当前组");
+        groupPicker.SelectionChanged += (_, _) => RenderNotes();
+        page.Children.Add(Card(Setting("新建贴纸", create), desktopGroup));
+        page.Children.Add(Section("我的贴纸"));
+        page.Children.Add(Card(Setting("当前组", groupPicker, "仅筛选下方列表，不切换桌面"), notes));
         return page;
     }
 
     public void RefreshNotes()
     {
-        currentGroupTitle.Text = $"我的贴纸   ·   当前组：{manager.CurrentGroup.Name}";
-        currentGroupTitle.TextTrimming = TextTrimming.CharacterEllipsis;
-        currentGroupTitle.ToolTip = manager.CurrentGroup.Name;
+        var active = manager.CurrentGroup;
+        desktopGroup.Text = $"新贴纸将加入桌面组「{active.Name}」";
+        desktopGroup.Margin = new Thickness(0, 0, 0, 12);
+        var selected = lastDesktop == active.Id ? groupPicker.SelectedItem as StickerGroup : active;
+        lastDesktop = active.Id;
+        var groups = manager.Groups.ToArray();
+        if (groupPicker.Items.Count != groups.Length) groupPicker.ItemsSource = groups;
+        groupPicker.SelectedItem = selected ?? active;
+        RenderNotes();
+    }
+
+    void RenderNotes()
+    {
         notes.Children.Clear();
-        foreach (var note in manager.Notes)
+        if (groupPicker.SelectedItem is not StickerGroup selected) return;
+        foreach (var note in manager.Notes.Where(note => note.GroupId == selected.Id))
         {
             var icon = note.Kind switch
             {
@@ -31,24 +45,27 @@ internal sealed partial class SettingsWindow
                 _ => Symbol("\uED63", "#93B6FF", "#283954")
             };
             var open = manager.IsOpen(note);
-            var group = manager.GroupById(note.GroupId);
-            bool current = group.Id == manager.CurrentGroup.Id;
-            var actions = Actions(ActionButton("外观", () => SelectSticker(note)),
-                ActionButton(!current ? "切换并打开" : open ? "定位" : "打开", () =>
+            bool current = selected.Id == manager.CurrentGroup.Id;
+            var actions = Actions(ActionButton(!current ? "切换并打开" : open ? "定位" : "打开", () =>
                 {
                     if (!current) manager.SwitchGroup(note.GroupId);
                     manager.Open(note);
                 }));
-            var status = !current ? "未选中" : open ? "已显示" : "已收起";
-            notes.Children.Add(Setting(note.Name, actions, $"{group.Name}  ·  {status}", notes.Children.Count != 0, icon));
+            var status = !current ? "非桌面组" : open ? "已显示" : "已收起";
+            notes.Children.Add(Setting(note.Name, actions, $"{selected.Name}  ·  {status}", true, icon));
         }
+        if (notes.Children.Count == 0)
+            notes.Children.Add(new TextBlock
+            {
+                Text = "该组暂无贴纸",
+                Margin = new Thickness(0, 20, 0, 20),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = Paint("#ABB0BC")
+            });
     }
 
     public void RefreshLists()
     {
-        var previous = stickerPicker.SelectedItem as Sticker;
-        stickerPicker.ItemsSource = manager.Notes.ToArray();
-        stickerPicker.SelectedItem = previous ?? manager.Notes.FirstOrDefault();
         RefreshNotes();
         int index = source.SelectedIndex;
         source.Items.Clear();
@@ -61,23 +78,10 @@ internal sealed partial class SettingsWindow
     StackPanel Appearance()
     {
         var page = new StackPanel();
-        stickerPicker.SelectionChanged += (_, _) => ShowAppearance();
-        AutomationProperties.SetName(stickerPicker, "选择贴纸");
-        page.Children.Add(Card(Setting("选择贴纸", stickerPicker, "修改仅应用于当前贴纸")));
-        page.Children.Add(Section("窗口与背景"));
+        page.Children.Add(Label("以下设置仅用于新建贴纸，不改变已有贴纸。", 13, "#B7BCC7"));
+        page.Children.Add(Section("初始外观"));
         page.Children.Add(Card(appearance));
-        return page;
-    }
-    public void SelectSticker(Sticker note)
-    {
-        stickerPicker.SelectedItem = note;
-        Nav.SelectedIndex = (int)Page.Appearance;
-    }
-
-    void ShowAppearance()
-    {
-        appearance.Children.Clear();
-        if (stickerPicker.SelectedItem is not Sticker note) return;
+        var defaults = manager.Defaults;
         void Toggle(string label, bool value, Action<bool> apply)
         {
             var box = new CheckBox { IsChecked = value };
@@ -85,37 +89,35 @@ internal sealed partial class SettingsWindow
             box.Click += (_, _) =>
             {
                 apply(box.IsChecked == true);
-                manager.ApplyAppearance(note);
-                Activate();
+                manager.SaveDefaults();
             };
             appearance.Children.Add(Setting(label, box, divider: appearance.Children.Count > 0));
         }
-        Toggle("始终置顶", note.Pinned, v => note.Pinned = v);
-        Toggle("毛玻璃背景", note.Blur, v => note.Blur = v);
+        Toggle("始终置顶", defaults.Pinned, v => defaults.Pinned = v);
+        Toggle("毛玻璃背景", defaults.Blur, v => defaults.Blur = v);
         var palette = Row();
-        foreach (var (name, color) in new[] { ("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"),
-            ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7") })
+        foreach (var (name, color) in StickerAppearance.Palette)
         {
             var swatch = new RadioButton
             {
                 Background = Paint(color),
-                IsChecked = note.Color == color,
+                IsChecked = defaults.Color == color,
                 Style = (Style)FindResource("Swatch"),
                 ToolTip = name
             };
             AutomationProperties.SetName(swatch, name);
-            swatch.Checked += (_, _) => { note.Color = color; manager.ApplyAppearance(note); };
+            swatch.Checked += (_, _) => { defaults.Color = color; manager.SaveDefaults(); };
             palette.Children.Add(swatch);
         }
         appearance.Children.Add(Setting("背景颜色", palette, divider: true));
-        var percent = Label($"{note.Opacity:P0}");
+        var percent = Label($"{defaults.Opacity:P0}");
         percent.Width = 48;
         percent.TextAlignment = TextAlignment.Right;
         var slider = new Slider
         {
             Minimum = .08,
             Maximum = 1,
-            Value = note.Opacity,
+            Value = defaults.Opacity,
             Width = 164,
             IsMoveToPointEnabled = true,
             SmallChange = .01
@@ -123,11 +125,12 @@ internal sealed partial class SettingsWindow
         AutomationProperties.SetName(slider, "背景不透明度");
         slider.ValueChanged += (_, _) =>
         {
-            note.Opacity = slider.Value;
-            percent.Text = $"{note.Opacity:P0}";
-            manager.ApplyAppearance(note);
+            defaults.Opacity = slider.Value;
+            percent.Text = $"{defaults.Opacity:P0}";
+            manager.SaveDefaults();
         };
         appearance.Children.Add(Setting("背景不透明度", Actions(slider, percent), divider: true));
+        return page;
     }
 
     StackPanel ArchivePage()

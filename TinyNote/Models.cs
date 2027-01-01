@@ -30,17 +30,23 @@ public sealed record StickerGroup(Guid Id, string Name)
 
 sealed record GroupState(Guid Selected, List<StickerGroup> Custom);
 
-public sealed class Sticker
+public class StickerAppearance
+{
+    public static readonly (string Name, string Color)[] Palette =
+        [("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"), ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7")];
+    public string Color { get; set; } = "#FFF1C7";
+    public double Opacity { get; set; } = .86;
+    public bool Blur { get; set; } = true;
+    public bool Pinned { get; set; } = true;
+}
+
+public sealed class Sticker : StickerAppearance
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     // Stickers saved before groups existed naturally deserialize into the default group.
     public Guid GroupId { get; set; }
     public Kind Kind { get; set; }
     public string Name { get; set; } = "";
-    public string Color { get; set; } = "#FFF1C7";
-    public double Opacity { get; set; } = .86;
-    public bool Blur { get; set; } = true;
-    public bool Pinned { get; set; } = true;
     public double? ColumnWidth { get; set; }
     public double? LineHeight { get; set; }
     public List<List<InlinePart>> Paragraphs { get; set; } = [];

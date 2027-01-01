@@ -10,6 +10,30 @@ sealed class WindowManager(Store store) : IDisposable
     public IEnumerable<StickerGroup> Groups => groups.Custom.Prepend(StickerGroup.Default);
     public StickerGroup CurrentGroup => GroupById(groups.Selected);
     public StickerGroup GroupById(Guid id) => Groups.FirstOrDefault(g => g.Id == id) ?? StickerGroup.Default;
+    public StickerAppearance Defaults { get; } = store.Load<StickerAppearance>("appearance_defaults").SingleOrDefault() ?? new();
+    public void SaveDefaults() => store.Write("appearance_defaults", Guid.Empty, Defaults);
+    public bool AnyVisible => windows.Count > 0;
+    public void ToggleAll()
+    {
+        switching = true;
+        try
+        {
+            if (AnyVisible)
+            {
+                foreach (var window in windows.Values.ToArray()) window.CollapseSticker();
+            }
+            else
+            {
+                foreach (var note in Notes.Where(n => n.GroupId == groups.Selected)) Open(note);
+            }
+        }
+        finally
+        {
+            switching = false;
+            settings?.RefreshNotes();
+        }
+    }
+
     bool switching;
     SettingsWindow? settings;
     Hotkeys? hotkeys;
@@ -104,7 +128,10 @@ sealed class WindowManager(Store store) : IDisposable
             GroupId = groups.Selected,
             Kind = kind,
             Name = $"{Label(kind)} {1 + Notes.Count(n => n.Kind == kind)}",
-            Color = kind switch { Kind.Board => "#E4EEFF", Kind.Todo => "#D9F5E6", _ => "#FFF1C7" }
+            Color = Defaults.Color,
+            Opacity = Defaults.Opacity,
+            Pinned = Defaults.Pinned,
+            Blur = Defaults.Blur
         };
         if (kind == Kind.Todo) note.Tasks.Add(new TodoItem());
         store.Save(note);
@@ -129,7 +156,7 @@ sealed class WindowManager(Store store) : IDisposable
         windows.GetValueOrDefault(note.Id)?.RefreshAppearance();
     }
 
-    public void Settings(Sticker? selected = null)
+    public void Settings()
     {
         if (settings == null)
         {
@@ -137,7 +164,6 @@ sealed class WindowManager(Store store) : IDisposable
             settings.Closed += (_, _) => settings = null;
             settings.Show();
         }
-        if (selected != null) settings.SelectSticker(selected);
         if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
         settings.Activate();
     }

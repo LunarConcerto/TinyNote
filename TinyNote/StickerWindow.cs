@@ -14,7 +14,7 @@ sealed partial class StickerWindow : Window
     readonly StickerViewModel model;
     bool editing => model.Editing;
     bool blurRequested;
-    bool dirty, moving, hidden, dialog, loaded;
+    bool dirty, appearanceDirty, moving, hidden, dialog, loaded;
     Point? start;
     Store Store => manager.Store;
     public StickerWindow(WindowManager manager, Sticker note, bool fallback)
@@ -207,6 +207,7 @@ sealed partial class StickerWindow : Window
             }
         }
         Divide();
+        AddAppearanceMenu(Item("贴纸外观", "\uE790"));
         var move = Item("移动到贴纸组", "\uE8DE");
         var create = new MenuItem
         {
@@ -236,10 +237,74 @@ sealed partial class StickerWindow : Window
             destination.Click += (_, _) => manager.MoveToGroup(note, group.Id);
             move.Items.Add(destination);
         }
-        Add("设置中心…", "\uE713", () => manager.Settings(note));
-        Add("收起贴纸", "\uE74A", () => { hidden = true; Close(); });
+        Add("设置中心…", "\uE713", manager.Settings);
+        Add("收起贴纸", "\uE74A", CollapseSticker);
         menu.IsOpen = true;
     }
+    internal void CollapseSticker()
+    {
+        hidden = true;
+        Close();
+    }
+
+    void AddAppearanceMenu(MenuItem parent)
+    {
+        void Toggle(string title, string icon, bool value, Action<bool> set)
+        {
+            var entry = new MenuItem { Header = title, Icon = MenuIcon(icon), Style = parent.Style, IsChecked = value };
+            entry.Click += (_, _) => { set(!value); manager.ApplyAppearance(note); };
+            parent.Items.Add(entry);
+        }
+        Toggle("始终置顶", "\uE718", note.Pinned, v => note.Pinned = v);
+        Toggle("毛玻璃背景", "\uE81E", note.Blur, v => note.Blur = v);
+        parent.Items.Add(new Separator { Style = (Style)FindResource("MenuDivider") });
+        foreach (var (name, color) in StickerAppearance.Palette)
+        {
+            var entry = new MenuItem
+            {
+                Header = name,
+                Style = parent.Style,
+                IsChecked = note.Color == color,
+                Icon = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 16,
+                    Height = 16,
+                    Fill = Paint(color),
+                    Stroke = Paint("#35233B38")
+                }
+            };
+            entry.Click += (_, _) => { note.Color = color; manager.ApplyAppearance(note); };
+            parent.Items.Add(entry);
+        }
+        parent.Items.Add(new Separator { Style = (Style)FindResource("MenuDivider") });
+        var label = new TextBlock { Text = $"背景不透明度   {note.Opacity:P0}", Foreground = Paint("#233B38") };
+        var slider = new Slider
+        {
+            Width = 172,
+            Minimum = .08,
+            Maximum = 1,
+            Value = note.Opacity,
+            SmallChange = .01,
+            IsMoveToPointEnabled = true,
+            Margin = new Thickness(0, 5, 0, 0)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, "背景不透明度");
+        slider.ValueChanged += (_, _) =>
+        {
+            note.Opacity = slider.Value;
+            label.Text = $"背景不透明度   {note.Opacity:P0}";
+            model.RefreshAppearance();
+            appearanceDirty = true;
+            Schedule();
+        };
+        parent.Items.Add(new MenuItem
+        {
+            Header = new StackPanel { Children = { label, slider } },
+            StaysOpenOnClick = true,
+            Style = (Style)FindResource("MenuSlider")
+        });
+    }
+
     void Down(object sender, MouseButtonEventArgs e)
     {
         if (editing || e.Source is CheckBox or ScrollBar or Thumb) return;
@@ -312,8 +377,11 @@ sealed partial class StickerWindow : Window
         {
             if (note.Kind == Kind.Note) CaptureNote();
             if (note.Kind == Kind.Board) CaptureBoard();
+        }
+        if (dirty || appearanceDirty)
+        {
             Store.Save(note);
-            dirty = false;
+            dirty = appearanceDirty = false;
         }
         Store.Write("layouts", note.Id, new Layout(Left, Top, Width, Height, !hidden));
         if (!editing) hint.Visibility = Empty() ? Visibility.Visible : Visibility.Collapsed;

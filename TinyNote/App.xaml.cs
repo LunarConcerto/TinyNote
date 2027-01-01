@@ -64,7 +64,13 @@ public partial class App : Application
             }
         }
         RefreshGroups();
-        menu.Opening += (_, _) => RefreshGroups();
+        var visibility = menu.Items.Add("收起全部", null, (_, _) => manager.ToggleAll());
+        menu.Opening += (_, _) =>
+        {
+            RefreshGroups();
+            visibility.Text = manager.AnyVisible ? "收起全部" : "显示全部";
+            visibility.Enabled = manager.Notes.Any(n => n.GroupId == manager.CurrentGroup.Id);
+        };
         menu.Items.Add("设置中心", null, (_, _) => manager.Settings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 TinyNote", null, (_, _) => Shutdown());

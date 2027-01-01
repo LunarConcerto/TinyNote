@@ -94,6 +94,17 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <Style x:Key="MenuSlider" TargetType="MenuItem">
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="MenuItem">
+      <Border Padding="10,6" Background="Transparent">
+       <ContentPresenter ContentSource="Header"/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style x:Key="MenuDivider" TargetType="Separator">
    <Setter Property="Template">
     <Setter.Value>
