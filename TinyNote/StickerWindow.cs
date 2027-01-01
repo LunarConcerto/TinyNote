@@ -20,6 +20,7 @@ sealed partial class StickerWindow : Window
     public StickerWindow(WindowManager manager, Sticker note, bool fallback)
     {
         this.manager = manager; this.note = note;
+        FontFamily = manager.FontFor(note.Kind);
         DataContext = model = new StickerViewModel(note);
         SetBinding(TitleProperty, nameof(model.Title));
         SetBinding(TopmostProperty, nameof(model.Pinned));
@@ -116,6 +117,21 @@ sealed partial class StickerWindow : Window
         Close();
         manager.Open(note, fallback);
     }
+    public void RefreshFont()
+    {
+        var family = manager.FontFor(note.Kind);
+        if (family.Equals(FontFamily)) return;
+        FontFamily = family;
+        if (note.Kind != Kind.Note) return;
+        reloading = true;
+        try
+        {
+            editor.Document.FontFamily = family;
+            rules.InvalidateVisual();
+        }
+        finally { reloading = false; }
+    }
+
     public void RefreshAppearance()
     {
         model.RefreshAppearance();
@@ -320,6 +336,7 @@ sealed partial class StickerWindow : Window
 
     void Down(object sender, MouseButtonEventArgs e)
     {
+        if (editing && note.Kind == Kind.Board) DiscardEmptyText(e.OriginalSource as DependencyObject);
         if (editing || e.Source is CheckBox or ScrollBar or Thumb) return;
         for (var child = e.OriginalSource as Visual; child != null; child = VisualTreeHelper.GetParent(child) as Visual)
             if (child is CheckBox or ScrollBar or Thumb) return;

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 
@@ -10,19 +9,29 @@ sealed partial class StickerWindow
     static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
 
     readonly ScaleTransform scale = new();
-    double zoom, fromZoom, targetZoom;
-    long zoomStart;
-    bool animating, applyingZoom;
+    double zoom, targetZoom;
+    DispatcherOperation? pendingZoom;
+    bool applyingZoom;
     Point screenPivot, paperPivot;
     Size zoomBounds;
 
     void SetScale(double value)
     {
-        zoom = Math.Clamp(value, .5, 3);
+        paper.RenderTransform = scale;
+        ScaleContent(Math.Clamp(value, .5, 3));
+        SetMinimumSize();
+    }
+
+    void SetMinimumSize()
+    {
         MinWidth = 220 * zoom;
         MinHeight = 140 * zoom;
+    }
+
+    void ScaleContent(double value)
+    {
+        zoom = value;
         scale.ScaleX = scale.ScaleY = zoom;
-        paper.RenderTransform = scale;
         ring.CornerRadius = new CornerRadius(AllowsTransparency ? 12 * zoom : 8);
     }
 
@@ -47,35 +56,23 @@ sealed partial class StickerWindow
 
     internal void ZoomAt(Point pivot, int delta)
     {
-        var next = Math.Clamp(Math.Round((animating ? targetZoom : zoom) + delta / 1200d, 6), .5, 3);
-        if (animating && next == targetZoom) return;
+        var next = Math.Clamp(Math.Round((pendingZoom != null ? targetZoom : zoom) + delta / 1200d, 6), .5, 3);
         var position = PointToScreen(pivot);
-        if (!animating || position != screenPivot)
+        if (pendingZoom == null || position != screenPivot)
         {
             screenPivot = position;
             paperPivot = new Point(pivot.X / zoom, pivot.Y / zoom);
         }
-        fromZoom = zoom;
         targetZoom = next;
-        zoomStart = Stopwatch.GetTimestamp();
-        if (animating) return;
-        animating = true;
-        if (!SystemParameters.ClientAreaAnimation || next == zoom) { FinishZoom(); return; }
-        CompositionTarget.Rendering += ZoomFrame;
-    }
-
-    void ZoomFrame(object? sender, EventArgs e)
-    {
-        var t = Stopwatch.GetElapsedTime(zoomStart).TotalMilliseconds / 100;
-        if (t >= 1) FinishZoom();
-        else ApplyZoom(targetZoom + (fromZoom - targetZoom) * (1 - t) * (1 - t));
+        // Coalesce input before layout. Never resize the HWND inside WPF's rendering callback.
+        pendingZoom ??= Dispatcher.InvokeAsync(FinishZoom, DispatcherPriority.Render);
     }
 
     void FinishZoom()
     {
-        if (!animating) return;
-        CompositionTarget.Rendering -= ZoomFrame;
-        animating = false;
+        if (pendingZoom == null) return;
+        if (pendingZoom.Status == DispatcherOperationStatus.Pending) pendingZoom.Abort();
+        pendingZoom = null;
         ApplyZoom(targetZoom);
     }
 
@@ -91,10 +88,11 @@ sealed partial class StickerWindow
         applyingZoom = true;
         try
         {
-            // Move all four edges together. Lower constraints before shrinking,
-            // raise them after growing to avoid an intermediate native resize.
+            // WM_SIZE can synchronously render the new bounds. Always prepare
+            // the matching content first, even when enlarging the window.
             var old = zoom;
-            if (next < old) SetScale(next);
+            ScaleContent(next);
+            if (next < old) SetMinimumSize();
             const uint noZOrder = 4, noActivate = 16, noCopyBits = 256;
             if (!SetWindowPos(new WindowInteropHelper(this).Handle, 0, x, y, width, height,
                 noZOrder | noActivate | noCopyBits))
@@ -102,7 +100,8 @@ sealed partial class StickerWindow
                 SetScale(old);
                 return;
             }
-            if (next > old) SetScale(next);
+            if (next > old) SetMinimumSize();
+            UpdateLayout();
         }
         finally { applyingZoom = false; }
         Schedule();

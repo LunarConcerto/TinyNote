@@ -1,6 +1,25 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <SolidColorBrush x:Key="Accent" Color="#347EF2"/>
+  <ItemsPanelTemplate x:Key="FontPanel">
+    <VirtualizingStackPanel/>
+  </ItemsPanelTemplate>
+  <DataTemplate x:Key="FontOption">
+    <Grid Width="244">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition/>
+        <ColumnDefinition Width="83"/>
+      </Grid.ColumnDefinitions>
+      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Sample" Grid.Column="1" Text="文字 Aa" FontFamily="{Binding Family}" FontSize="16" Foreground="#BFD8FF"
+                 TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </Grid>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Source}" Value="{x:Null}">
+        <Setter TargetName="Sample" Property="Visibility" Value="Collapsed"/>
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
   <Style TargetType="ListBoxItem">
     <Setter Property="Foreground" Value="#DADFE8"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -111,7 +130,7 @@
             <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Placement="Bottom">
               <Border Background="#303339" CornerRadius="7" Padding="4" BorderBrush="#4A4D54" BorderThickness="1"
                       MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="280">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True"><ItemsPresenter/></ScrollViewer>
               </Border>
             </Popup>
           </Grid>

@@ -14,6 +14,19 @@ sealed class WindowManager(Store store) : IDisposable
     public StickerGroup GroupById(Guid id) => Groups.FirstOrDefault(g => g.Id == id) ?? StickerGroup.Default;
     public StickerAppearance Defaults { get; } = store.Load<StickerAppearance>("appearance_defaults").SingleOrDefault() ?? new();
     public void SaveDefaults() => store.Write("appearance_defaults", Guid.Empty, Defaults);
+    readonly Dictionary<string, string> fonts = store.Load<Dictionary<string, string>>("sticker_fonts").SingleOrDefault() ?? [];
+    public string? FontName(Kind? kind) => fonts.GetValueOrDefault(kind?.ToString() ?? "Global");
+    public FontFamily FontFor(Kind? kind) => (FontName(kind) ?? FontName(null)) is string name
+        ? new FontFamily(name) : SystemFonts.MessageFontFamily;
+
+    public void SetFont(Kind? kind, string? name)
+    {
+        var key = kind?.ToString() ?? "Global";
+        if (name == null) fonts.Remove(key);
+        else fonts[key] = name;
+        store.Write("sticker_fonts", Guid.Empty, fonts);
+        foreach (var window in windows.Values) window.RefreshFont();
+    }
     public bool AnyVisible => windows.Count > 0;
     public void ToggleAll()
     {

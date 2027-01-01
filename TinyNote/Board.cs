@@ -18,7 +18,9 @@ sealed partial class StickerWindow
         board.ContextMenu = ContextMenu;
         surface.Children.Add(board);
         if (note.Ink.Length > 0) board.Strokes = new StrokeCollection(new MemoryStream(note.Ink));
-        foreach (var obj in note.Objects) AddObject(obj);
+        foreach (var obj in note.Objects)
+            if (obj.Image != null || !string.IsNullOrWhiteSpace(obj.Text)) AddObject(obj);
+            else dirty = true;
         board.Strokes.StrokesChanged += (_, _) => Changed();
         board.SelectionMoved += (_, _) => Changed();
         board.SelectionResized += (_, _) =>
@@ -42,6 +44,7 @@ sealed partial class StickerWindow
     }
     void Choose(Tool mode)
     {
+        if (mode != Tool.Text) DiscardEmptyText();
         tool = mode;
         board.EditingMode = mode switch
         {
@@ -75,7 +78,8 @@ sealed partial class StickerWindow
                 if (v is TextBox) return;
             e.Handled = true;
             var field = AddObject(new(point.X, point.Y, 145, 46, "", null));
-            field.Focus(); Changed();
+            field.UpdateLayout();
+            field.Focus();
         }
         else if (tool == Tool.Image)
         {
@@ -83,6 +87,13 @@ sealed partial class StickerWindow
             PickImage(id => { AddObject(new(point.X, point.Y, 160, 120, "", id)); Changed(); });
         }
     }
+    void DiscardEmptyText(DependencyObject? clicked = null)
+    {
+        foreach (var box in board.Children.OfType<TextBox>().Where(b => string.IsNullOrWhiteSpace(b.Text)).ToArray())
+            if (clicked == null || (clicked != box && !box.IsAncestorOf(clicked)))
+                board.Children.Remove(box);
+    }
+
     internal FrameworkElement AddObject(BoardObject obj)
     {
         FrameworkElement element;
@@ -99,6 +110,11 @@ sealed partial class StickerWindow
             box.MinHeight = 46;
             box.FontSize = 17; box.TextWrapping = TextWrapping.Wrap; box.AcceptsReturn = true;
             box.TextChanged += (_, _) => Changed();
+            box.LostKeyboardFocus += (_, _) =>
+            {
+                if (string.IsNullOrWhiteSpace(box.Text) && board.Children.Contains(box))
+                    board.Children.Remove(box);
+            };
             element = box;
         }
         element.Width = obj.Width;
@@ -111,7 +127,9 @@ sealed partial class StickerWindow
         using var data = new MemoryStream();
         board.Strokes.Save(data);
         note.Ink = board.Strokes.Count == 0 ? [] : data.ToArray();
-        note.Objects = board.Children.Cast<FrameworkElement>().Select(e => new BoardObject(
+        note.Objects = board.Children.Cast<FrameworkElement>()
+            .Where(e => e is not TextBox box || !string.IsNullOrWhiteSpace(box.Text))
+            .Select(e => new BoardObject(
             InkCanvas.GetLeft(e), InkCanvas.GetTop(e), e.Width, e is TextBox ? e.MinHeight : e.Height,
             (e as TextBox)?.Text ?? "", e.Tag as Guid?)).ToList();
     }

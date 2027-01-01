@@ -6,7 +6,7 @@ namespace TinyNote;
 
 internal sealed partial class SettingsWindow : Window
 {
-    enum Page { Stickers, Appearance, Archive, Trash, Shortcuts, About }
+    enum Page { Stickers, Appearance, Fonts, Archive, Trash, Shortcuts, About }
     readonly WindowManager manager;
     readonly StackPanel notes = new(), archive = new(), appearance = new();
     readonly ComboBox groupPicker = new() { DisplayMemberPath = nameof(StickerGroup.Name), Width = 205 };
@@ -25,10 +25,12 @@ internal sealed partial class SettingsWindow : Window
         var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         Icon = Brand.Source = icon.Frames.MaxBy(f => f.PixelWidth);
         Foot.Text = $"v{version}   ·   Windows";
-        pages = [Management(), Appearance(), ArchivePage(), TrashPage(), ShortcutsPage(), About()];
+        pages = [Management(), Appearance(), new StackPanel(), ArchivePage(), TrashPage(), ShortcutsPage(), About()];
         Nav.SelectionChanged += (_, _) =>
         {
             StopRecording();
+            if (Nav.SelectedIndex == (int)Page.Fonts && pages[Nav.SelectedIndex].Children.Count == 0)
+                PopulateFonts(pages[Nav.SelectedIndex]);
             Heading.Text = ((ListBoxItem)Nav.SelectedItem).Content.ToString();
             Body.Content = pages[Nav.SelectedIndex];
             Scroll.ScrollToTop();
@@ -85,7 +87,7 @@ internal sealed partial class SettingsWindow : Window
         };
     }
     static Border Setting(string title, FrameworkElement control, string? detail = null,
-        bool divider = false, FrameworkElement? icon = null)
+        bool divider = false, FrameworkElement? icon = null, TextBlock? preview = null)
     {
         var panel = new DockPanel { MinHeight = 36 };
         DockPanel.SetDock(control, Dock.Right);
@@ -98,9 +100,9 @@ internal sealed partial class SettingsWindow : Window
         }
         var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         caption.Children.Add(Label(title));
-        if (detail != null)
+        if (detail != null || preview != null)
         {
-            var sub = Label(detail, 12, "#ABB0BC");
+            var sub = preview ?? Label(detail!, 12, "#ABB0BC");
             sub.Margin = new Thickness(0, 4, 0, 0);
             caption.Children.Add(sub);
         }

@@ -44,12 +44,8 @@ class Program
     static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
     static void WaitZoom(StickerWindow w)
     {
-        for (int i = 0; i < 200 && Get<bool>(w, "animating"); i++)
-        {
-            System.Threading.Thread.Sleep(8);
-            Pump();
-        }
-        Require(!Get<bool>(w, "animating"), "zoom completes");
+        Pump();
+        Require(Get<DispatcherOperation>(w, "pendingZoom") == null, "zoom completes");
     }
     static T Get<T>(StickerWindow w, string name) => (T)typeof(StickerWindow)
         .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
@@ -138,7 +134,7 @@ class Program
 
     static void CheckSettings(SettingsWindow settings, WindowManager manager)
     {
-        Require(settings.Nav.Items.Count == 6, "settings navigation");
+        Require(settings.Nav.Items.Count == 7, "settings navigation");
         for (int i = 0; i < settings.Nav.Items.Count; i++)
         {
             settings.Nav.SelectedIndex = i;
@@ -155,7 +151,26 @@ class Program
                 Require(manager.Defaults.Opacity == .47 && manager.Notes.Select(n => n.Opacity).SequenceEqual(previous),
                     "global opacity leaves existing stickers alone");
             }
-            if (i == 4)
+            if (i == 2)
+            {
+                var pickers = Controls<ComboBox>(settings.Body).ToArray();
+                Require(pickers.Length == 4 && pickers.All(p => p.Items.Count == Fonts.SystemFontFamilies.Count + 1), "installed font lists");
+                Require(pickers[0].Text == "系统默认" && pickers[1].Text == "跟随全局", $"font defaults {pickers[0].Text}");
+                pickers[0].Text = "Arial";
+                pickers[1].Text = "Consolas";
+                Pump();
+                Require(manager.FontFor(Kind.Todo).Source == "Arial" && manager.FontFor(Kind.Note).Source == "Consolas", "font overrides");
+                var samples = Controls<TextBlock>(settings.Body).Where(t => t.Text == "今天的计划  Aa 123").ToArray();
+                Require(samples.Length == 4 && samples[1].FontFamily.Source == "Consolas", "live font samples");
+                pickers[1].SelectedIndex = 0;
+                Require(manager.FontFor(Kind.Note).Source == "Arial", "restore font inheritance");
+                pickers[1].Text = "Consolas";
+                pickers[0].IsDropDownOpen = true;
+                Pump();
+                Require(pickers[0].ItemContainerGenerator.ContainerFromIndex(pickers[0].SelectedIndex) != null, "render font dropdown");
+                pickers[0].IsDropDownOpen = false;
+            }
+            if (i == 5)
             {
                 var labels = Controls<TextBlock>(settings.Body).Select(t => t.Text).ToList();
                 Require(new[] { "全局热键", "贴纸浏览", "贴纸编辑", "Todo 编辑", "撤销清空", "Ctrl + C", "Backspace" }.All(labels.Contains), "shortcut groups");
@@ -460,9 +475,32 @@ class Program
             manager.Create(Kind.Board); Pump();
             CheckSettings(settings, manager);
             var board = Find(Kind.Board); MenuAction(board, "选择");
+            var originalWidth = board.Width;
+            var paper = Get<Border>(board, "paper");
+            board.SizeChanged += (_, e) => Require(Math.Abs(paper.Width * paper.RenderTransform.Value.M11 - e.NewSize.Width) <= 1, "board scale and window in sync");
+            board.ZoomAt(new Point(45, 35), 120);
+            WaitZoom(board);
+            board.ZoomAt(new Point(49.5, 38.5), -120);
+            WaitZoom(board);
+            Require(Math.Abs(board.Width - originalWidth) <= 1, "board zoom round trip");
             var canvas = Get<InkCanvas>(board, "board");
             Require(canvas.EditingMode == InkCanvasEditingMode.Select, "board tool from menu");
+            board.Activate();
+            MenuAction(board, "文字");
+            var draft = (TextBox)board.AddObject(new BoardObject(15, 10, 145, 46, "", null));
+            draft.UpdateLayout();
+            Require(draft.Focus(), "focus board draft");
+            Pump();
+            canvas.Focus();
+            Pump();
+            Require(!canvas.Children.Contains(draft), "discard empty board text on blur");
+            board.AddObject(new BoardObject(12, 20, 145, 46, "   ", null));
+            Edit(board, false);
+            Require(canvas.Children.Count == 0, "discard blank board text on exit");
+            Edit(board, true);
             var box = (TextBox)board.AddObject(new BoardObject(20, 25, 145, 46, "", null));
+            Require(box.FontFamily.Source == "Arial" && TaskField(rows, 0).FontFamily.Source == "Arial"
+                && Get<RichTextBox>(Find(Kind.Note), "editor").Document.FontFamily.Source == "Consolas", "font propagation");
             box.Text = "第一行\r\n第二行\r\n第三行需要自动换行显示全部内容";
             board.UpdateLayout();
             Require(box.ActualHeight > 80 && box.ExtentHeight <= box.ViewportHeight, $"multiline height {box.ActualHeight}");
@@ -498,7 +536,12 @@ class Program
             var before = note.PointToScreen(pivot);
             var logical = Get<Border>(note, "paper").Width;
             var sizes = new List<double>();
-            note.SizeChanged += (_, e) => sizes.Add(e.NewSize.Width);
+            note.SizeChanged += (_, e) =>
+            {
+                sizes.Add(e.NewSize.Width);
+                Require(Math.Abs(Get<Border>(note, "paper").RenderTransform.Value.M11 * logical - e.NewSize.Width) < 1,
+                    "content scale matches bounds during native resize");
+            };
             note.ZoomAt(pivot, 120);
             note.ZoomAt(pivot, 120);
             WaitZoom(note);
@@ -520,7 +563,7 @@ class Program
             Require(!fresh.NeedsConfirmation(), "empty sticker skips confirmation");
             Press(fresh, Key.Delete);
             Require(!fresh.IsVisible && manager.Trash.Single() == blank, "delete to bin");
-            settings.Nav.SelectedIndex = 3;
+            settings.Nav.SelectedIndex = 4;
             Pump();
             Controls<Button>(settings.Body).Single(b => Equals(b.Content, "还原")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(manager.IsOpen(blank) && manager.Trash.Count == 0, "restore from settings");
@@ -530,6 +573,7 @@ class Program
             restored.Start(); Pump();
             Require(app.Windows.Count == 3 && Get<InkCanvas>(Find(Kind.Board), "board").Strokes.Count == 1, "restart three windows");
             var restoredBox = Get<InkCanvas>(Find(Kind.Board), "board").Children.OfType<TextBox>().Single();
+            Require(restoredBox.FontFamily.Source == "Arial" && restored.FontFor(Kind.Note).Source == "Consolas", "font preferences survive restart");
             Require(restoredBox.ActualHeight > 80 && restoredBox.ExtentHeight <= restoredBox.ViewportHeight, "multiline board text after restart");
             var deleted = restored.Trash.Single();
             Require(deleted.Id == blank.Id && !restored.Notes.Contains(deleted), "bin survives restart");
