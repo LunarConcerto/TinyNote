@@ -19,17 +19,17 @@ internal sealed partial class SettingsWindow
             return new FontOption(name, f, f.Source);
         }).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         var samples = new List<(Kind? Kind, TextBlock Sample)>();
-        page.Children.Add(Label("字体更改会立即应用到已有和新建的贴纸。", 13, "#B7BCC7"));
+        page.Children.Add(Label(Tr("fonts.help"), 13, "#B7BCC7"));
 
         Border RowFor(Kind? kind, string title, bool divider = false)
         {
-            var initial = kind == null ? "系统默认" : "跟随全局";
+            var initial = kind == null ? Tr("fonts.default") : Tr("fonts.inherit");
             var options = installed.Prepend(new FontOption(initial, SystemFonts.MessageFontFamily, null)).ToList();
             var saved = manager.FontName(kind);
             var selected = options.FirstOrDefault(f => f.Source == saved);
             if (selected == null)
             {
-                selected = new FontOption(saved + "（未安装）", SystemFonts.MessageFontFamily, saved);
+                selected = new FontOption(Tr("fonts.missing", saved!), SystemFonts.MessageFontFamily, saved);
                 options.Insert(1, selected);
             }
             var picker = new ComboBox
@@ -42,8 +42,8 @@ internal sealed partial class SettingsWindow
             TextSearch.SetTextPath(picker, nameof(FontOption.Name));
             picker.SelectedItem = selected;
             VirtualizingPanel.SetVirtualizationMode(picker, VirtualizationMode.Recycling);
-            AutomationProperties.SetName(picker, title + "字体");
-            var sample = Label("今天的计划  Aa 123", 16, "#BFD8FF");
+            AutomationProperties.SetName(picker, Tr("fonts.label", title));
+            var sample = Label(Tr("fonts.sample"), 16, "#BFD8FF");
             var row = Setting(title, picker, divider: divider, preview: sample);
             sample.FontFamily = manager.FontFor(kind);
             samples.Add((kind, sample));
@@ -56,11 +56,11 @@ internal sealed partial class SettingsWindow
             return row;
         }
 
-        page.Children.Add(Section("全局字体"));
-        page.Children.Add(Card(RowFor(null, "所有贴纸")));
-        page.Children.Add(Section("按类型设置"));
-        page.Children.Add(Card(RowFor(Kind.Note, "记事本"), RowFor(Kind.Todo, "Todo", true), RowFor(Kind.Board, "绘图板", true)));
-        var footer = Label($"已检测到 {installed.Length} 个字体系列。选择「跟随全局」可取消单独设置。", 12, "#ABB0BC");
+        page.Children.Add(Section(Tr("fonts.global")));
+        page.Children.Add(Card(RowFor(null, Tr("fonts.all"))));
+        page.Children.Add(Section(Tr("fonts.category")));
+        page.Children.Add(Card(RowFor(Kind.Note, Tr("kind.note")), RowFor(Kind.Todo, Tr("kind.todo"), true), RowFor(Kind.Board, Tr("kind.board"), true)));
+        var footer = Label(Tr("fonts.footer", installed.Length), 12, "#ABB0BC");
         footer.Margin = new Thickness(0, 12, 0, 0);
         page.Children.Add(footer);
     }

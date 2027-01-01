@@ -17,6 +17,7 @@ sealed partial class StickerWindow : Window
     bool dirty, appearanceDirty, moving, hidden, dialog, loaded;
     Point? start;
     Store Store => manager.Store;
+    internal void RefreshLanguage() => hint.Text = Tr("sticker.hint");
     public StickerWindow(WindowManager manager, Sticker note, bool fallback)
     {
         this.manager = manager; this.note = note;
@@ -78,7 +79,7 @@ sealed partial class StickerWindow : Window
             e.Handled = true;
             if (!ContextMenu.IsOpen) ShowMenu();
         };
-        hint = Text("双击开始编辑", 15);
+        hint = Text(Tr("sticker.hint"), 15);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         hint.Opacity = .57;
         hint.IsHitTestVisible = false;
@@ -192,18 +193,18 @@ sealed partial class StickerWindow : Window
             item.Click += (_, _) => action();
         }
         string KeyLabel(Shortcut action) => manager.Hotkeys.Binding(action)?.ToString() ?? "";
-        Add(editing ? "完成编辑" : "编辑", editing ? "\uE73E" : "\uE70F", () => Edit(!editing),
+        Add(editing ? Tr("keys.finish") : Tr("sticker.edit"), editing ? "\uE73E" : "\uE70F", () => Edit(!editing),
             shortcut: KeyLabel(editing ? Shortcut.Finish : Shortcut.Edit));
         Divide();
         switch (note.Kind)
         {
             case Kind.Note:
-                Add("插入图片…", "\uEB9F", () => { Edit(true); PickImage(InsertImage); });
-                Add("锁定列宽", "width", ToggleWidth, note.ColumnWidth != null);
-                Add("锁定行高", "height", ToggleHeight, note.LineHeight != null);
+                Add(Tr("sticker.insert"), "\uEB9F", () => { Edit(true); PickImage(InsertImage); });
+                Add(Tr("sticker.width"), "width", ToggleWidth, note.ColumnWidth != null);
+                Add(Tr("sticker.height"), "height", ToggleHeight, note.LineHeight != null);
                 break;
             case Kind.Todo:
-                Add("添加待办", "\uE710", () =>
+                Add(Tr("sticker.task"), "\uE710", () =>
                 {
                     bool createOnEdit = !editing && tasks.Children.Count == 0;
                     Edit(true);
@@ -211,9 +212,9 @@ sealed partial class StickerWindow : Window
                 }, shortcut: editing ? KeyLabel(Shortcut.AddTask) : "");
                 break;
             case Kind.Board:
-                foreach (var (name, icon, mode) in new[] { ("画笔", "\uED63", Tool.Pen), ("直线", "\uE738", Tool.Line),
-                    ("文字", "\uE8D2", Tool.Text), ("图片", "\uEB9F", Tool.Image),
-                    ("选择", "\uE8B0", Tool.Select), ("橡皮", "\uE75C", Tool.Erase) })
+                foreach (var (name, icon, mode) in new[] { (Tr("board.pen"), "\uED63", Tool.Pen), (Tr("board.line"), "\uE738", Tool.Line),
+                    (Tr("board.text"), "\uE8D2", Tool.Text), (Tr("board.image"), "\uEB9F", Tool.Image),
+                    (Tr("board.select"), "\uE8B0", Tool.Select), (Tr("board.erase"), "\uE75C", Tool.Erase) })
                     Add(name, icon, () => { Edit(true); Choose(mode); }, editing && tool == mode);
                 break;
         }
@@ -221,10 +222,10 @@ sealed partial class StickerWindow : Window
         {
             Divide();
             foreach (var (label, icon, key, command) in new[] {
-                ("剪切", "\uE8C6", "Ctrl+X", ApplicationCommands.Cut),
-                ("复制", "\uE8C8", "Ctrl+C", ApplicationCommands.Copy),
-                ("粘贴", "\uE77F", "Ctrl+V", ApplicationCommands.Paste),
-                ("全选", "\uE8B3", "Ctrl+A", ApplicationCommands.SelectAll) })
+                (Tr("keys.cut"), "\uE8C6", "Ctrl+X", ApplicationCommands.Cut),
+                (Tr("keys.copy"), "\uE8C8", "Ctrl+C", ApplicationCommands.Copy),
+                (Tr("keys.paste"), "\uE77F", "Ctrl+V", ApplicationCommands.Paste),
+                (Tr("keys.all"), "\uE8B3", "Ctrl+A", ApplicationCommands.SelectAll) })
             {
                 var item = Item(label, icon, key);
                 item.Command = command;
@@ -232,11 +233,11 @@ sealed partial class StickerWindow : Window
             }
         }
         Divide();
-        AddAppearanceMenu(Item("贴纸外观", "\uE790"));
-        var move = Item("移动到贴纸组", "\uE8DE");
+        AddAppearanceMenu(Item(Tr("nav.look"), "\uE790"));
+        var move = Item(Tr("sticker.move"), "\uE8DE");
         var create = new MenuItem
         {
-            Header = "新建贴纸组…",
+            Header = Tr("sticker.newGroup"),
             Icon = MenuIcon("\uE710"),
             Style = move.Style
         };
@@ -262,12 +263,12 @@ sealed partial class StickerWindow : Window
             destination.Click += (_, _) => manager.MoveToGroup(note, group.Id);
             move.Items.Add(destination);
         }
-        Add("设置中心…", "\uE713", manager.Settings);
+        Add(Tr("sticker.settings"), "\uE713", manager.Settings);
         Divide();
-        Add("清空", "\uE75C", ClearContent);
-        if (note.UndoClear != null) Add("撤销清空", "\uE7A7", UndoClear, shortcut: KeyLabel(Shortcut.UndoClear));
-        Add("收起贴纸", "\uE74A", CollapseSticker, shortcut: editing ? "" : KeyLabel(Shortcut.Collapse));
-        Add("删除贴纸", "\uE74D", DeleteSticker, shortcut: editing ? "" : KeyLabel(Shortcut.Delete));
+        Add(Tr("sticker.clear"), "\uE75C", ClearContent);
+        if (note.UndoClear != null) Add(Tr("keys.undoClear"), "\uE7A7", UndoClear, shortcut: KeyLabel(Shortcut.UndoClear));
+        Add(Tr("keys.hide"), "\uE74A", CollapseSticker, shortcut: editing ? "" : KeyLabel(Shortcut.Collapse));
+        Add(Tr("keys.delete"), "\uE74D", DeleteSticker, shortcut: editing ? "" : KeyLabel(Shortcut.Delete));
         menu.IsOpen = true;
     }
     internal void CollapseSticker()
@@ -284,8 +285,8 @@ sealed partial class StickerWindow : Window
             entry.Click += (_, _) => { set(!value); manager.ApplyAppearance(note); };
             parent.Items.Add(entry);
         }
-        Toggle("始终置顶", "\uE718", note.Pinned, v => note.Pinned = v);
-        Toggle("毛玻璃背景", "\uE81E", note.Blur, v => note.Blur = v);
+        Toggle(Tr("look.pin"), "\uE718", note.Pinned, v => note.Pinned = v);
+        Toggle(Tr("look.blur"), "\uE81E", note.Blur, v => note.Blur = v);
         parent.Items.Add(new Separator { Style = (Style)FindResource("MenuDivider") });
         foreach (var (name, color) in StickerAppearance.Palette)
         {
@@ -306,7 +307,7 @@ sealed partial class StickerWindow : Window
             parent.Items.Add(entry);
         }
         parent.Items.Add(new Separator { Style = (Style)FindResource("MenuDivider") });
-        var label = new TextBlock { Text = $"背景不透明度   {note.Opacity:P0}", Foreground = Paint("#233B38") };
+        var label = new TextBlock { Text = Tr("look.opacity") + $"   {note.Opacity:P0}", Foreground = Paint("#233B38") };
         var slider = new Slider
         {
             Width = 172,
@@ -317,11 +318,11 @@ sealed partial class StickerWindow : Window
             IsMoveToPointEnabled = true,
             Margin = new Thickness(0, 5, 0, 0)
         };
-        System.Windows.Automation.AutomationProperties.SetName(slider, "背景不透明度");
+        System.Windows.Automation.AutomationProperties.SetName(slider, Tr("look.opacity"));
         slider.ValueChanged += (_, _) =>
         {
             note.Opacity = slider.Value;
-            label.Text = $"背景不透明度   {note.Opacity:P0}";
+            label.Text = Tr("look.opacity") + $"   {note.Opacity:P0}";
             model.RefreshAppearance();
             appearanceDirty = true;
             Schedule();

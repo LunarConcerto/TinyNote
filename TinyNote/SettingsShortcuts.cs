@@ -8,7 +8,7 @@ internal sealed partial class SettingsWindow
     StackPanel ShortcutsPage()
     {
         var page = new StackPanel();
-        page.Children.Add(Label("点击按键框录制快捷键，按 Esc 取消。全局热键在其他应用中也有效。", 13, "#B7BCC7"));
+        page.Children.Add(Label(Tr("keys.help"), 13, "#B7BCC7"));
         void Group(string heading, params (Shortcut Action, string Title)[] rows)
         {
             page.Children.Add(Section(heading));
@@ -17,8 +17,8 @@ internal sealed partial class SettingsWindow
             {
                 var record = ActionButton("", () => Record(action));
                 record.Width = 190;
-                AutomationProperties.SetName(record, title + "热键");
-                var clear = ActionButton(Hotkeys.Default(action) == null ? "清除" : "重置",
+                AutomationProperties.SetName(record, Tr("keys.label", title));
+                var clear = ActionButton(Hotkeys.Default(action) == null ? Tr("keys.clear") : Tr("keys.reset"),
                     () => { StopRecording(); Assign(action, null); });
                 var feedback = Label("", 13, "#FFBD87");
                 feedback.Visibility = Visibility.Collapsed;
@@ -32,25 +32,25 @@ internal sealed partial class SettingsWindow
         }
         void Reference(string heading, params (string Title, string Keys)[] rows)
         {
-            page.Children.Add(Section(heading + "  ·  固定"));
+            page.Children.Add(Section(Tr("keys.fixed", heading)));
             page.Children.Add(Card(rows.Select((row, i) =>
                 Setting(row.Title, Label(row.Keys, 13, "#A7C9FF"), divider: i > 0)).ToArray()));
         }
-        Group("全局热键", (Shortcut.Note, "新建记事本"), (Shortcut.Todo, "新建 Todo"),
-            (Shortcut.Board, "新建绘图板"), (Shortcut.Settings, "打开设置中心"));
-        var tip = Label("用 Ctrl 或 Alt 搭配字母、数字或 F1–F11，可加 Shift。", 12, "#AAB1BE");
+        Group(Tr("keys.global"), (Shortcut.Note, Tr("tray.note")), (Shortcut.Todo, Tr("tray.todo")),
+            (Shortcut.Board, Tr("tray.board")), (Shortcut.Settings, Tr("keys.settings")));
+        var tip = Label(Tr("keys.hint"), 12, "#AAB1BE");
         tip.Margin = new Thickness(0, 9, 0, 0);
         page.Children.Add(tip);
-        Group("贴纸浏览", (Shortcut.Edit, "进入编辑"), (Shortcut.Collapse, "收起贴纸"), (Shortcut.Delete, "删除贴纸"));
-        Group("贴纸编辑", (Shortcut.Finish, "完成编辑"));
-        Group("清空后", (Shortcut.UndoClear, "撤销清空"));
-        Group("Todo 编辑", (Shortcut.AddTask, "在当前项下方新增待办"), (Shortcut.RemoveTask, "删除当前空项"));
-        Reference("贴纸窗口", ("进入编辑", "双击"), ("选中并悬停时缩放", "鼠标滚轮"),
-            ("收起贴纸", "Alt + F4"), ("打开上下文菜单", "Shift + F10"));
-        Reference("文本编辑", ("剪切", "Ctrl + X"), ("复制", "Ctrl + C"), ("粘贴", "Ctrl + V"),
-            ("全选", "Ctrl + A"), ("撤销输入", "Ctrl + Z"), ("重做", "Ctrl + Y"), ("记事本和绘图板文字换行", "Enter"));
-        Reference("绘图板选择", ("删除选中内容", "Delete"), ("剪切、复制、粘贴", "Ctrl + X / C / V"), ("全选", "Ctrl + A"));
-        Reference("设置与对话框", ("应用归档时间 / 确认新建贴纸组", "Enter"), ("取消热键录制 / 取消新建贴纸组", "Esc"));
+        Group(Tr("keys.browse"), (Shortcut.Edit, Tr("keys.edit")), (Shortcut.Collapse, Tr("keys.hide")), (Shortcut.Delete, Tr("keys.delete")));
+        Group(Tr("keys.editing"), (Shortcut.Finish, Tr("keys.finish")));
+        Group(Tr("keys.cleared"), (Shortcut.UndoClear, Tr("keys.undoClear")));
+        Group(Tr("keys.todo"), (Shortcut.AddTask, Tr("keys.add")), (Shortcut.RemoveTask, Tr("keys.remove")));
+        Reference(Tr("keys.window"), (Tr("keys.edit"), Tr("keys.doubleClick")), (Tr("keys.zoom"), Tr("keys.wheel")),
+            (Tr("keys.hide"), "Alt + F4"), (Tr("keys.menu"), "Shift + F10"));
+        Reference(Tr("keys.text"), (Tr("keys.cut"), "Ctrl + X"), (Tr("keys.copy"), "Ctrl + C"), (Tr("keys.paste"), "Ctrl + V"),
+            (Tr("keys.all"), "Ctrl + A"), (Tr("keys.undo"), "Ctrl + Z"), (Tr("keys.redo"), "Ctrl + Y"), (Tr("keys.line"), "Enter"));
+        Reference(Tr("keys.board"), (Tr("keys.removeSelection"), "Delete"), (Tr("keys.clipboard"), "Ctrl + X / C / V"), (Tr("keys.all"), "Ctrl + A"));
+        Reference(Tr("keys.dialogs"), (Tr("keys.accept"), "Enter"), (Tr("keys.cancel"), "Esc"));
         PreviewKeyDown += CaptureKey;
         return page;
     }
@@ -59,8 +59,8 @@ internal sealed partial class SettingsWindow
         var (record, clear, feedback) = shortcutRows[action];
         feedback.Visibility = Visibility.Collapsed;
         var chord = manager.Hotkeys.Binding(action);
-        record.Content = chord?.ToString() ?? "未设置";
-        if (manager.Hotkeys.Unavailable(action)) record.Content += " · 冲突";
+        record.Content = chord?.ToString() ?? Tr("keys.none");
+        if (manager.Hotkeys.Unavailable(action)) record.Content = Tr("keys.conflict", record.Content);
         record.ClearValue(BackgroundProperty);
         clear.IsEnabled = chord != Hotkeys.Default(action);
     }
@@ -72,7 +72,7 @@ internal sealed partial class SettingsWindow
         var button = shortcutRows[action].Record;
         button.Focus();
         button.Background = Ui.Paint("#347EF2");
-        button.Content = "请按下组合键…";
+        button.Content = Tr("keys.record");
         manager.Hotkeys.Recording = chord => Assign(action, chord);
     }
 

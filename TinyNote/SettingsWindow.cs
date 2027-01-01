@@ -11,18 +11,18 @@ internal sealed partial class SettingsWindow
         var create = Actions(Enum.GetValues<Kind>().Select(kind =>
             ActionButton("＋ " + WindowManager.Label(kind), () => manager.Create(kind))).ToArray());
         var page = new StackPanel();
-        AutomationProperties.SetName(groupPicker, "当前组");
+        AutomationProperties.SetName(groupPicker, Tr("manage.group"));
         groupPicker.SelectionChanged += (_, _) => RenderNotes();
-        page.Children.Add(Card(Setting("新建贴纸", create), desktopGroup));
-        page.Children.Add(Section("我的贴纸"));
-        page.Children.Add(Card(Setting("当前组", groupPicker, "仅筛选下方列表，不切换桌面"), notes));
+        page.Children.Add(Card(Setting(Tr("manage.create"), create), desktopGroup));
+        page.Children.Add(Section(Tr("manage.list")));
+        page.Children.Add(Card(Setting(Tr("manage.group"), groupPicker, Tr("manage.filter")), notes));
         return page;
     }
 
     public void RefreshNotes()
     {
         var active = manager.CurrentGroup;
-        desktopGroup.Text = $"新贴纸将加入桌面组「{active.Name}」";
+        desktopGroup.Text = Tr("manage.destination", active.Name);
         desktopGroup.Margin = new Thickness(0, 0, 0, 12);
         var selected = lastDesktop == active.Id ? groupPicker.SelectedItem as StickerGroup : active;
         lastDesktop = active.Id;
@@ -46,18 +46,18 @@ internal sealed partial class SettingsWindow
             };
             var open = manager.IsOpen(note);
             bool current = selected.Id == manager.CurrentGroup.Id;
-            var actions = Actions(ActionButton(!current ? "切换并打开" : open ? "定位" : "打开", () =>
+            var actions = Actions(ActionButton(!current ? Tr("manage.switch") : open ? Tr("manage.find") : Tr("manage.open"), () =>
                 {
                     if (!current) manager.SwitchGroup(note.GroupId);
                     manager.Open(note);
                 }));
-            var status = !current ? "非桌面组" : open ? "已显示" : "已收起";
+            var status = !current ? Tr("manage.other") : open ? Tr("manage.visible") : Tr("manage.hidden");
             notes.Children.Add(Setting(note.Name, actions, $"{selected.Name}  ·  {status}", true, icon));
         }
         if (notes.Children.Count == 0)
             notes.Children.Add(new TextBlock
             {
-                Text = "该组暂无贴纸",
+                Text = Tr("manage.empty"),
                 Margin = new Thickness(0, 20, 0, 20),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = Paint("#ABB0BC")
@@ -70,7 +70,7 @@ internal sealed partial class SettingsWindow
         RefreshTrash();
         int index = source.SelectedIndex;
         source.Items.Clear();
-        source.Items.Add("全部贴纸");
+        source.Items.Add(Tr("archive.all"));
         foreach (var note in manager.Notes.Where(n => n.Kind == Kind.Todo)) source.Items.Add(note.Name);
         source.SelectedIndex = Math.Clamp(index, 0, source.Items.Count - 1);
         Filter();
@@ -80,8 +80,8 @@ internal sealed partial class SettingsWindow
     StackPanel TrashPage()
     {
         var page = new StackPanel();
-        page.Children.Add(Label($"删除的贴纸保留 {WindowManager.RetentionDays} 天。还原后会回到原贴纸组。", 13, "#B7BCC7"));
-        page.Children.Add(Section("已删除的贴纸"));
+        page.Children.Add(Label(Tr("trash.help", WindowManager.RetentionDays), 13, "#B7BCC7"));
+        page.Children.Add(Section(Tr("trash.list")));
         page.Children.Add(Card(trash));
         return page;
     }
@@ -91,20 +91,20 @@ internal sealed partial class SettingsWindow
         trash.Children.Clear();
         foreach (var note in manager.Trash.OrderByDescending(n => n.DeletedAt))
         {
-            var restore = ActionButton("还原", () => manager.Restore(note), true);
-            var purge = ActionButton("彻底删除", () =>
+            var restore = ActionButton(Tr("trash.restore"), () => manager.Restore(note), true);
+            var purge = ActionButton(Tr("trash.purge"), () =>
             {
-                if (MessageBox.Show(this, $"彻底删除「{note.Name}」？此操作无法撤销。", "TinyNote",
+                if (MessageBox.Show(this, Tr("trash.confirm", note.Name), "TinyNote",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
                     manager.Purge(note);
             });
             var expiry = note.DeletedAt!.Value.AddDays(WindowManager.RetentionDays).LocalDateTime;
             trash.Children.Add(Setting(note.Name, Actions(restore, purge),
-                $"{manager.GroupById(note.GroupId).Name}  ·  {expiry:g} 到期", trash.Children.Count > 0));
+                Tr("trash.expiry", manager.GroupById(note.GroupId).Name, expiry.ToString("g")), trash.Children.Count > 0));
         }
         if (trash.Children.Count == 0)
         {
-            var empty = Label("回收站为空", 14, "#ABB0BC");
+            var empty = Label(Tr("trash.empty"), 14, "#ABB0BC");
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 36, 0, 36);
             trash.Children.Add(empty);
@@ -114,8 +114,8 @@ internal sealed partial class SettingsWindow
     StackPanel Appearance()
     {
         var page = new StackPanel();
-        page.Children.Add(Label("以下设置仅用于新建贴纸，不改变已有贴纸。", 13, "#B7BCC7"));
-        page.Children.Add(Section("初始外观"));
+        page.Children.Add(Label(Tr("look.help"), 13, "#B7BCC7"));
+        page.Children.Add(Section(Tr("look.defaults")));
         page.Children.Add(Card(appearance));
         var defaults = manager.Defaults;
         void Toggle(string label, bool value, Action<bool> apply)
@@ -129,8 +129,8 @@ internal sealed partial class SettingsWindow
             };
             appearance.Children.Add(Setting(label, box, divider: appearance.Children.Count > 0));
         }
-        Toggle("始终置顶", defaults.Pinned, v => defaults.Pinned = v);
-        Toggle("毛玻璃背景", defaults.Blur, v => defaults.Blur = v);
+        Toggle(Tr("look.pin"), defaults.Pinned, v => defaults.Pinned = v);
+        Toggle(Tr("look.blur"), defaults.Blur, v => defaults.Blur = v);
         var palette = Row();
         foreach (var (name, color) in StickerAppearance.Palette)
         {
@@ -145,7 +145,7 @@ internal sealed partial class SettingsWindow
             swatch.Checked += (_, _) => { defaults.Color = color; manager.SaveDefaults(); };
             palette.Children.Add(swatch);
         }
-        appearance.Children.Add(Setting("背景颜色", palette, divider: true));
+        appearance.Children.Add(Setting(Tr("look.color"), palette, divider: true));
         var percent = Label($"{defaults.Opacity:P0}");
         percent.Width = 48;
         percent.TextAlignment = TextAlignment.Right;
@@ -158,21 +158,21 @@ internal sealed partial class SettingsWindow
             IsMoveToPointEnabled = true,
             SmallChange = .01
         };
-        AutomationProperties.SetName(slider, "背景不透明度");
+        AutomationProperties.SetName(slider, Tr("look.opacity"));
         slider.ValueChanged += (_, _) =>
         {
             defaults.Opacity = slider.Value;
             percent.Text = $"{defaults.Opacity:P0}";
             manager.SaveDefaults();
         };
-        appearance.Children.Add(Setting("背景不透明度", Actions(slider, percent), divider: true));
+        appearance.Children.Add(Setting(Tr("look.opacity"), Actions(slider, percent), divider: true));
         return page;
     }
 
     StackPanel ArchivePage()
     {
         var hours = new TextBox { Text = manager.Hours.ToString(), Width = 78 };
-        AutomationProperties.SetName(hours, "自动归档等待小时数");
+        AutomationProperties.SetName(hours, Tr("archive.delay"));
         var status = Label("", 12, "#89B9FF");
         status.Visibility = Visibility.Collapsed;
         status.Margin = new Thickness(0, 0, 0, 12);
@@ -181,24 +181,24 @@ internal sealed partial class SettingsWindow
             status.Visibility = Visibility.Visible;
             if (!double.TryParse(hours.Text, out var n) || !(n >= .01 && n <= 87600))
             {
-                status.Text = "请输入 0.01 到 87600 之间的小时数";
+                status.Text = Tr("archive.range");
                 hours.SelectAll();
                 return;
             }
             manager.SetHours(n);
-            status.Text = "已保存";
+            status.Text = Tr("archive.saved");
         }
         hours.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
         hours.TextChanged += (_, _) => status.Visibility = Visibility.Collapsed;
         var page = new StackPanel();
-        page.Children.Add(Card(Setting("自动归档", Actions(hours, Label("小时"), ActionButton("应用", Apply, true)), "从勾选完成时开始计时"), status));
-        page.Children.Add(Section("已归档的待办"));
+        page.Children.Add(Card(Setting(Tr("archive.auto"), Actions(hours, Label(Tr("archive.hours")), ActionButton(Tr("archive.apply"), Apply, true)), Tr("archive.help")), status));
+        page.Children.Add(Section(Tr("archive.list")));
         var filter = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(source, Dock.Right);
         filter.Children.Add(source);
-        filter.Children.Add(Label("搜索"));
+        filter.Children.Add(Label(Tr("archive.search")));
         query.Margin = new Thickness(12, 0, 12, 0);
-        AutomationProperties.SetName(query, "搜索归档记录");
+        AutomationProperties.SetName(query, Tr("archive.query"));
         filter.Children.Add(query);
         query.TextChanged += (_, _) => Filter();
         source.SelectionChanged += (_, _) => Filter();
@@ -219,7 +219,7 @@ internal sealed partial class SettingsWindow
                       select (s, t);
         foreach (var (s, t) in results)
         {
-            var restore = ActionButton("恢复", () =>
+            var restore = ActionButton(Tr("archive.restore"), () =>
             {
                 ArchiveService.SetDone(t, false, DateTimeOffset.UtcNow);
                 manager.TasksChanged(s);
@@ -228,7 +228,7 @@ internal sealed partial class SettingsWindow
         }
         if (archive.Children.Count == 0)
         {
-            var empty = Label("暂无匹配的归档记录", 14, "#ABB0BC");
+            var empty = Label(Tr("archive.empty"), 14, "#ABB0BC");
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 36, 0, 36);
             archive.Children.Add(empty);

@@ -25,15 +25,15 @@ public sealed record Layout(double X, double Y, double Width, double Height, boo
 
 public sealed record StickerGroup(Guid Id, string Name)
 {
-    public static readonly StickerGroup Default = new(Guid.Empty, "默认");
+    public static StickerGroup Default => new(Guid.Empty, Tr("group.default"));
 }
 
 sealed record GroupState(Guid Selected, List<StickerGroup> Custom);
 
 public class StickerAppearance
 {
-    public static readonly (string Name, string Color)[] Palette =
-        [("奶油黄", "#FFF1C7"), ("薄荷绿", "#D9F5E6"), ("晴空蓝", "#E4EEFF"), ("樱花粉", "#FFE4E9"), ("雾白", "#F5F6F7")];
+    public static (string Name, string Color)[] Palette =>
+        [(Tr("color.yellow"), "#FFF1C7"), (Tr("color.green"), "#D9F5E6"), (Tr("color.blue"), "#E4EEFF"), (Tr("color.pink"), "#FFE4E9"), (Tr("color.white"), "#F5F6F7")];
     public string Color { get; set; } = "#FFF1C7";
     public double Opacity { get; set; } = .86;
     public bool Blur { get; set; } = true;

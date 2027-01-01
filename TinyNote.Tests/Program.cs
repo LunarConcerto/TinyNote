@@ -12,6 +12,7 @@ using System.Windows.Media.Imaging;
 using System.Reflection;
 using System.IO;
 using TinyNote;
+using Localization = TinyNote.Localization;
 
 class Program
 {
@@ -134,7 +135,7 @@ class Program
 
     static void CheckSettings(SettingsWindow settings, WindowManager manager)
     {
-        Require(settings.Nav.Items.Count == 7, "settings navigation");
+        Require(settings.Nav.Items.Count == 8, "settings navigation");
         for (int i = 0; i < settings.Nav.Items.Count; i++)
         {
             settings.Nav.SelectedIndex = i;
@@ -352,6 +353,48 @@ class Program
         foreach (var window in Application.Current.Windows.OfType<StickerWindow>().ToArray()) window.Close();
     }
 
+    static void CheckLanguages(App app, string root)
+    {
+        SettingsWindow Settings() => app.Windows.OfType<SettingsWindow>().Single();
+        var sticker = app.Windows.OfType<StickerWindow>().First();
+        var originalTitle = sticker.Title;
+        Settings().ShowLanguagePage();
+        Pump();
+        void Switch(string name)
+        {
+            var picker = Controls<ComboBox>(Settings().Body).Single();
+            picker.SelectedItem = name;
+            Pump();
+        }
+        Require(Localization.Choice == "" && Settings().Heading.Text == "语言", "system language selection");
+        Require(!Localization.Codes.Contains("de-DE"), "skip malformed translation");
+        Switch("English");
+        var english = Settings();
+        Require(english.Heading.Text == "Language" && english.Title.Contains("Settings"), "live settings language");
+        Require(app.Menu.Items[0].Text == "New" && ((System.Windows.Forms.ToolStripMenuItem)app.Menu.Items[0]).DropDownItems[0].Text == "New note",
+            "live tray menu language");
+        Require(Get<TextBlock>(sticker, "hint").Text == "Double-click to edit" && sticker.Title == originalTitle,
+            "live hints preserve sticker names");
+        Require(StickerGroup.Default.Name == "Default" && StickerAppearance.Palette.First().Name == "Butter yellow", "translated group and colors");
+        using (var db = new Store(App.DataDirectory(root)))
+            Require(db.Load<string>("language").Single() == "en-US", "save language preference");
+        for (int i = 0; i < english.Nav.Items.Count; i++)
+        {
+            english.Nav.SelectedIndex = i;
+            Pump();
+            Require(english.Heading.Text.All(c => c < 128), "English page " + english.Heading.Text);
+        }
+        english.ShowLanguagePage();
+        Pump();
+        Switch("Français");
+        Require(Settings().Heading.Text == "Langue" && Localization.Tr("tray.new") == "New" &&
+            Localization.Tr("trash.confirm", "X").Contains("X"), "local language pack with English fallback");
+        Switch("简体中文");
+        Require(Settings().Heading.Text == "语言" && app.Menu.Items[0].Text == "新建", "restore Chinese");
+        Switch("跟随系统");
+        Require(Localization.Choice == "", "return to automatic language");
+    }
+
     [STAThread]
     static int Main()
     {
@@ -361,6 +404,11 @@ class Program
             Require(App.DataDirectory(scratch.FullName) == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinyNote"), "installed data path");
             File.WriteAllText(Path.Combine(scratch.FullName, "portable.flag"), "");
             Require(App.DataDirectory(scratch.FullName) == Path.Combine(scratch.FullName, "Data"), "portable data path");
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+            var packs = Directory.CreateDirectory(Path.Combine(App.DataDirectory(scratch.FullName), "Languages"));
+            File.WriteAllText(Path.Combine(packs.FullName, "fr-FR.json"),
+                """{"_name":"Français","nav.language":"Langue","trash.confirm":"{8}","tray.tip":""}""");
+            File.WriteAllText(Path.Combine(packs.FullName, "de-DE.json"), "{invalid");
             var app = new App(App.DataDirectory(scratch.FullName), Guid.NewGuid().ToString());
             app.InitializeComponent();
             Pump();
@@ -370,6 +418,7 @@ class Program
             app.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "设置中心").PerformClick();
             Pump();
             Require(app.Windows.Count == 5, "tray opens all editors and settings");
+            CheckLanguages(app, scratch.FullName);
             CheckGroupMenus(app);
             foreach (Window window in app.Windows.Cast<Window>().ToList()) window.Close();
             CheckGroups(scratch.FullName);

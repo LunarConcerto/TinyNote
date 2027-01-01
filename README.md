@@ -6,6 +6,8 @@
 
 TinyNote 是一款常驻 Windows 系统托盘的桌面贴纸应用。把临时笔记、待办清单和草图贴在手边，双击即可编辑。贴纸没有工具栏，右键即可打开操作菜单。
 
+**Languages** · [English](Languages/en-US.json) · [简体中文](Languages/zh-CN.json) · [Help translate TinyNote on GitHub](Languages/README.md)
+
 ## 三种贴纸
 
 | 类型 | 用法 |
@@ -82,6 +84,7 @@ dotnet run --project TinyNote -c Release
 | 归档记录 | 修改归档时间，搜索、筛选和恢复待办 |
 | 回收站 | 还原到原贴纸组或彻底删除。删除满 30 天后自动清理，应用关闭期间到期的项目在下次启动时清理 |
 | 热键设置 | 按场景配置全局热键、贴纸操作和 Todo 快捷键，查看系统与编辑器的固定快捷键 |
+| 语言 | 跟随系统、切换简体中文或英语、试用本地语言包 |
 | 关于 | 查看版本、作者、MIT 许可、项目主页和反馈入口 |
 
 全局热键默认留空。点击「未设置」，按住 Ctrl 或 Alt，再按字母、数字或 F1–F11，可同时按住 Shift。按 Esc 取消录制，「清除」解除绑定。TinyNote 在托盘运行时热键全局生效，退出后释放。若新组合已被占用，原来的热键会保留。
@@ -136,6 +139,12 @@ dotnet publish TinyNote -c Release -r win-x64 --self-contained true `
 勾选「仅验证」可试跑打包流程，从运行页面下载保留 7 天的构建产物，不创建标签或 Release。普通推送、合并及推送标签均不会触发此工作流。
 
 在 Windows x64 上也可用 PowerShell 7.4 或更新版本运行 `./packaging/package.ps1 -Version 1.0.0`，在 `dist/release/1.0.0/` 查看产物。版本号各段的范围依次为 0–255、0–255、0–65534。
+
+## 贡献翻译
+
+在「设置中心 → 语言」切换界面语言，立即生效。默认跟随 Windows 显示语言，中文使用简体中文，其他没有匹配语言包的系统使用英语。切换时保留已有贴纸内容、名称及自定义组名。
+
+可以直接在 GitHub 编辑 [简体中文](Languages/zh-CN.json) 和 [英文](Languages/en-US.json)，也可以[新增语言包](https://github.com/LunarConcerto/TinyNote/new/main/Languages)。每种语言只需一个 JSON 文件，合并后会随下次构建自动打包。[查看中英文贡献指南](Languages/README.md)。
 
 ## 反馈与许可
 

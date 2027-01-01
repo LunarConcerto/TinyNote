@@ -11,7 +11,7 @@
         <ColumnDefinition Width="83"/>
       </Grid.ColumnDefinitions>
       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
-      <TextBlock x:Name="Sample" Grid.Column="1" Text="文字 Aa" FontFamily="{Binding Family}" FontSize="16" Foreground="#BFD8FF"
+      <TextBlock x:Name="Sample" Grid.Column="1" Text="{DynamicResource FontSample}" FontFamily="{Binding Family}" FontSize="16" Foreground="#BFD8FF"
                  TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </Grid>
     <DataTemplate.Triggers>

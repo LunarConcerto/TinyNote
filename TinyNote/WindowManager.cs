@@ -65,7 +65,7 @@ sealed class WindowManager(Store store) : IDisposable
             case Shortcut.Settings: Settings(); break;
         }
     }
-    public static string Label(Kind k) => k switch { Kind.Note => "记事本", Kind.Board => "绘图板", _ => "Todo" };
+    public static string Label(Kind k) => k switch { Kind.Note => Tr("kind.note"), Kind.Board => Tr("kind.board"), _ => Tr("kind.todo") };
     public void Start()
     {
         _ = Hotkeys;
@@ -109,9 +109,9 @@ sealed class WindowManager(Store store) : IDisposable
     public string? ValidateGroupName(string name)
     {
         name = name.Trim();
-        if (name.Length == 0) return "请输入贴纸组名称。";
+        if (name.Length == 0) return Tr("group.required");
         return Groups.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase))
-            ? "已有同名贴纸组，请换一个名称。" : null;
+            ? Tr("group.duplicate") : null;
     }
 
     public void CreateGroupAndMove(Sticker note, string name)
@@ -215,6 +215,29 @@ sealed class WindowManager(Store store) : IDisposable
     {
         store.Save(note);
         windows.GetValueOrDefault(note.Id)?.RefreshAppearance();
+    }
+
+    public event Action? LanguageChanged;
+    internal void ChangeLanguage(string code)
+    {
+        if (Choice == code) return;
+        store.Write("language", Guid.Empty, code);
+        SelectLanguage(code);
+        foreach (var window in windows.Values) window.RefreshLanguage();
+        LanguageChanged?.Invoke();
+        if (settings is not { } previous) return;
+        var bounds = previous.RestoreBounds;
+        var state = previous.WindowState;
+        previous.Close();
+        settings = new SettingsWindow(this)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = bounds.Left, Top = bounds.Top, Width = bounds.Width, Height = bounds.Height,
+            WindowState = state
+        };
+        settings.Closed += (_, _) => settings = null;
+        settings.ShowLanguagePage();
+        settings.Show();
     }
 
     public void Settings()

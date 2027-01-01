@@ -6,7 +6,7 @@ namespace TinyNote;
 
 internal sealed partial class SettingsWindow : Window
 {
-    enum Page { Stickers, Appearance, Fonts, Archive, Trash, Shortcuts, About }
+    enum Page { Stickers, Appearance, Fonts, Archive, Trash, Shortcuts, Language, About }
     readonly WindowManager manager;
     readonly StackPanel notes = new(), archive = new(), appearance = new();
     readonly ComboBox groupPicker = new() { DisplayMemberPath = nameof(StickerGroup.Name), Width = 205 };
@@ -20,12 +20,15 @@ internal sealed partial class SettingsWindow : Window
     {
         this.manager = manager;
         InitializeComponent();
+        Title = "TinyNote  ·  " + Tr("settings.title");
+        Resources["FontSample"] = Tr("fonts.short");
+        foreach (ListBoxItem item in Nav.Items) item.Content = Tr((string)item.Content);
         SourceInitialized += (_, _) => Backdrop.DarkTitle(this);
         using var stream = typeof(App).Assembly.GetManifestResourceStream(typeof(App), "TinyNote.ico")!;
         var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         Icon = Brand.Source = icon.Frames.MaxBy(f => f.PixelWidth);
         Foot.Text = $"v{version}   ·   Windows";
-        pages = [Management(), Appearance(), new StackPanel(), ArchivePage(), TrashPage(), ShortcutsPage(), About()];
+        pages = [Management(), Appearance(), new StackPanel(), ArchivePage(), TrashPage(), ShortcutsPage(), LanguagePage(), About()];
         Nav.SelectionChanged += (_, _) =>
         {
             StopRecording();
@@ -131,6 +134,37 @@ internal sealed partial class SettingsWindow : Window
         };
     }
 
+    internal void ShowLanguagePage() => Nav.SelectedIndex = (int)Page.Language;
+
+    StackPanel LanguagePage()
+    {
+        var page = new StackPanel();
+        var codes = Codes.Prepend("").ToArray();
+        var names = codes.Select(LanguageName).ToArray();
+        var picker = new ComboBox
+        {
+            Width = 225,
+            ItemsSource = names.Select((name, index) => names.Count(n => n == name) > 1 ? $"{name} ({codes[index]})" : name).ToArray(),
+            SelectedIndex = Array.FindIndex(codes, c => c.Equals(Choice, StringComparison.OrdinalIgnoreCase))
+        };
+        System.Windows.Automation.AutomationProperties.SetName(picker, Tr("language.label"));
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0) return;
+            var code = codes[picker.SelectedIndex];
+            Dispatcher.InvokeAsync(() => { if (IsLoaded) manager.ChangeLanguage(code); });
+        };
+        page.Children.Add(Card(Setting(Tr("language.label"), picker, Tr("language.help"))));
+        page.Children.Add(Section(Tr("language.contribute")));
+        var guide = ActionButton(Tr("language.open"), () => Process.Start(
+            new ProcessStartInfo(Repository + "/tree/main/Languages") { UseShellExecute = true }));
+        var folder = ActionButton(Tr("language.browse"), () =>
+            Process.Start(new ProcessStartInfo(Directory.CreateDirectory(Folder).FullName) { UseShellExecute = true }));
+        page.Children.Add(Card(Setting("GitHub", guide, Tr("language.guide")),
+            Setting(Tr("language.folder"), folder, Tr("language.preview"), true)));
+        return page;
+    }
+
     StackPanel About()
     {
         var page = new StackPanel();
@@ -142,15 +176,15 @@ internal sealed partial class SettingsWindow : Window
             Background = Paint("#347EF2"),
             Child = new Image { Source = Brand.Source, Width = 41, Height = 41 }
         };
-        page.Children.Add(Card(Setting("TinyNote", Label("v" + version, 15, "#A7C9FF"), "桌面记事本、待办清单与自由绘图板", icon: logo)));
-        page.Children.Add(Section("项目信息"));
+        page.Children.Add(Card(Setting("TinyNote", Label("v" + version, 15, "#A7C9FF"), Tr("about.summary"), icon: logo)));
+        page.Children.Add(Section(Tr("about.project")));
         Button Link(string title, string url) => ActionButton(title, () =>
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }));
         page.Children.Add(Card(
-            Setting("作者", Label("LunarConcerto")),
-            Setting("开源协议", Link("MIT License  ↗", Repository + "/blob/main/LICENSE"), divider: true),
-            Setting("项目主页", Link("GitHub  ↗", Repository), divider: true),
-            Setting("问题与建议", Link("提交反馈  ↗", Repository + "/issues"), divider: true)));
+            Setting(Tr("about.author"), Label("LunarConcerto")),
+            Setting(Tr("about.license"), Link("MIT License  ↗", Repository + "/blob/main/LICENSE"), divider: true),
+            Setting(Tr("about.home"), Link("GitHub  ↗", Repository), divider: true),
+            Setting(Tr("about.issues"), Link(Tr("about.feedback"), Repository + "/issues"), divider: true)));
         return page;
     }
 }

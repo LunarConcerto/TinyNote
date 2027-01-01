@@ -77,7 +77,7 @@ sealed partial class StickerWindow
         dialog = true;
         try
         {
-            var picker = new Microsoft.Win32.OpenFileDialog { Filter = "图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+            var picker = new Microsoft.Win32.OpenFileDialog { Filter = Tr("board.image") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
             if (picker.ShowDialog(this) != true) return;
             var image = new BitmapImage();
             image.BeginInit();
@@ -87,7 +87,7 @@ sealed partial class StickerWindow
             insert(Store.Import(image));
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or FileFormatException)
-        { MessageBox.Show(this, "无法读取图片。" + e.Message); }
+        { MessageBox.Show(this, Tr("image.error") + e.Message); }
         finally { dialog = false; }
     }
     Image NoteImage(Guid id)

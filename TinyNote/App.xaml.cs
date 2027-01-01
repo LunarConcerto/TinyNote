@@ -32,23 +32,28 @@ public partial class App : Application
         try { manager = new WindowManager(new Store(path)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            MessageBox.Show($"无法打开数据目录，请确认目录可写。\n{path}\n{error.Message}", "TinyNote");
+            MessageBox.Show(Tr("data.error") + $"\n{path}\n{error.Message}", "TinyNote");
             Shutdown(1);
             return;
         }
+        InitializeLanguages(path, manager.Store);
+        static string NewLabel(Kind kind) => kind switch
+        {
+            Kind.Note => Tr("tray.note"), Kind.Todo => Tr("tray.todo"), _ => Tr("tray.board")
+        };
         var menu = new Forms.ContextMenuStrip();
-        var create = new Forms.ToolStripMenuItem("新建");
+        var create = new Forms.ToolStripMenuItem(Tr("tray.new"));
         foreach (var kind in Enum.GetValues<Kind>())
-            create.DropDownItems.Add("新建" + WindowManager.Label(kind), null, (_, _) => manager.Create(kind));
+            create.DropDownItems.Add(NewLabel(kind), null, (_, _) => manager.Create(kind));
         menu.Items.Add(create);
-        var groups = new Forms.ToolStripMenuItem("切换贴纸组");
+        var groups = new Forms.ToolStripMenuItem(Tr("tray.groups"));
         menu.Items.Add(groups);
         groups.DropDown.MinimumSize = new System.Drawing.Size(162, 0);
         void RefreshGroups()
         {
             var current = manager.CurrentGroup;
             var label = new System.Globalization.StringInfo(current.Name);
-            groups.Text = "贴纸组 · " + (label.LengthInTextElements > 16 ? label.SubstringByTextElements(0, 16) + "…" : current.Name);
+            groups.Text = Tr("tray.current", label.LengthInTextElements > 16 ? label.SubstringByTextElements(0, 16) + "…" : current.Name);
             var entries = groups.DropDownItems;
             foreach (var group in manager.Groups)
             {
@@ -60,32 +65,43 @@ public partial class App : Application
                     entries.Add(entry);
                     TrayMenuRenderer.Pad(entry, groups.DropDown);
                 }
+                entry.Text = entry.ToolTipText = group.Name;
                 entry.Checked = current.Id == group.Id;
             }
         }
         RefreshGroups();
-        var visibility = menu.Items.Add("收起全部", null, (_, _) => manager.ToggleAll());
+        var visibility = menu.Items.Add(Tr("tray.hide"), null, (_, _) => manager.ToggleAll());
         menu.Opening += (_, _) =>
         {
             RefreshGroups();
-            visibility.Text = manager.AnyVisible ? "收起全部" : "显示全部";
+            visibility.Text = manager.AnyVisible ? Tr("tray.hide") : Tr("tray.show");
             visibility.Enabled = manager.Notes.Any(n => n.GroupId == manager.CurrentGroup.Id);
         };
-        menu.Items.Add("设置中心", null, (_, _) => manager.Settings());
+        var settings = menu.Items.Add(Tr("settings.title"), null, (_, _) => manager.Settings());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("退出 TinyNote", null, (_, _) => Shutdown());
+        var exit = menu.Items.Add(Tr("tray.exit"), null, (_, _) => Shutdown());
         TrayMenuRenderer.Apply(menu);
         using var iconStream = typeof(App).Assembly.GetManifestResourceStream(typeof(App), "TinyNote.ico")
             ?? throw new InvalidOperationException("Missing TinyNote.ico");
         trayIcon = new System.Drawing.Icon(iconStream, Forms.SystemInformation.SmallIconSize);
         tray = new Forms.NotifyIcon
         {
-            Text = "TinyNote · 双击新建记事本",
+            Text = Tr("tray.tip"),
             ContextMenuStrip = menu,
             Icon = trayIcon,
             Visible = true
         };
         tray.MouseDoubleClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) manager.Create(Kind.Note); };
+        manager.LanguageChanged += () =>
+        {
+            tray.Text = Tr("tray.tip");
+            create.Text = Tr("tray.new");
+            foreach (var kind in Enum.GetValues<Kind>()) create.DropDownItems[(int)kind].Text = NewLabel(kind);
+            settings.Text = Tr("settings.title");
+            exit.Text = Tr("tray.exit");
+            visibility.Text = manager.AnyVisible ? Tr("tray.hide") : Tr("tray.show");
+            RefreshGroups();
+        };
         manager.Start();
         timer = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) => manager.Check(), Dispatcher);
         SystemEvents.PowerModeChanged += OnPower;

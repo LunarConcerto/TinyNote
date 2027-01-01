@@ -86,10 +86,10 @@ sealed class Hotkeys : IDisposable
     {
         if (chord is { Modifiers: ModifierKeys.Control, Key: Key.A or Key.X or Key.C or Key.V or Key.Y }
             or { Modifiers: ModifierKeys.Alt, Key: Key.F4 })
-            return "此组合已用于系统或文本编辑。";
+            return Tr("keys.reserved");
         if (chord != null && Enum.GetValues<Shortcut>().Any(other => other != action && Overlaps(action, other)
             && (Binding(other) == chord || Default(other) == chord)))
-            return "这个组合已分配给其他操作，请换一个。";
+            return Tr("keys.duplicate");
         if (Default(action) is { } standard)
         {
             if (chord == null || chord == standard) bindings.Remove(action);
@@ -98,9 +98,9 @@ sealed class Hotkeys : IDisposable
                 var local = chord.Value;
                 if (!local.Valid && !(local.Modifiers == ModifierKeys.None &&
                     local.Key is >= Key.F1 and <= Key.F12 or Key.Enter or Key.Back or Key.Delete))
-                    return "请使用功能键、Enter、Backspace、Delete 或 Ctrl / Alt 组合键。";
+                    return Tr("keys.local");
                 if (action == Shortcut.Finish && local.Key is Key.Delete or Key.Back)
-                    return "请保留文本编辑所需的删除键。";
+                    return Tr("keys.deleteReserved");
                 bindings[action] = local;
             }
             store.Write("hotkeys", Guid.Empty, bindings);
@@ -112,9 +112,9 @@ sealed class Hotkeys : IDisposable
         if (nextId == oldId) nextId += 100;
         if (chord is { } key)
         {
-            if (!key.Valid) return "请按修饰键和字母、数字或 F1–F11。";
+            if (!key.Valid) return Tr("keys.invalid");
             if (Binding(action) == key && oldId != 0) return null;
-            if (!Register(key, nextId)) return "该热键已被占用或由系统保留，请换一个。";
+            if (!Register(key, nextId)) return Tr("keys.busy");
         }
         if (oldId != 0) UnregisterHotKey(source.Handle, oldId);
         if (chord.HasValue)

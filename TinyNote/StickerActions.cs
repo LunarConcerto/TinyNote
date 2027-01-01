@@ -50,7 +50,7 @@ sealed partial class StickerWindow
     void DeleteSticker()
     {
         if (NeedsConfirmation() && MessageBox.Show(this,
-            $"将「{note.Name}」移入回收站？可在 {WindowManager.RetentionDays} 天内还原。", "删除贴纸",
+            Tr("sticker.confirm", note.Name, WindowManager.RetentionDays), Tr("keys.delete"),
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         manager.Recycle(note);
     }
