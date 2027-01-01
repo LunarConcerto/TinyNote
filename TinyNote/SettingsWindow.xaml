@@ -27,6 +27,7 @@
         <ListBoxItem Tag="&#xE7B8;" Content="nav.archive"/>
         <ListBoxItem Tag="&#xE74D;" Content="nav.trash"/>
         <ListBoxItem Tag="&#xE765;" Content="nav.shortcuts"/>
+        <ListBoxItem Tag="&#xE713;" Content="nav.system"/>
         <ListBoxItem Tag="&#xE774;" Content="nav.language"/>
         <ListBoxItem Tag="&#xE946;" Content="nav.about"/>
       </ListBox>

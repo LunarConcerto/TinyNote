@@ -6,7 +6,7 @@ namespace TinyNote;
 
 internal sealed partial class SettingsWindow : Window
 {
-    enum Page { Stickers, Appearance, Fonts, Archive, Trash, Shortcuts, Language, About }
+    enum Page { Stickers, Appearance, Fonts, Archive, Trash, Shortcuts, SystemSettings, Language, About }
     readonly WindowManager manager;
     readonly StackPanel notes = new(), archive = new(), appearance = new();
     readonly ComboBox groupPicker = new() { DisplayMemberPath = nameof(StickerGroup.Name), Width = 205 };
@@ -16,7 +16,7 @@ internal sealed partial class SettingsWindow : Window
     readonly string version = typeof(App).Assembly.GetName().Version!.ToString(3);
     const string Repository = "https://github.com/LunarConcerto/TinyNote";
 
-    public SettingsWindow(WindowManager manager)
+    public SettingsWindow(WindowManager manager, StartupShortcut? startup = null)
     {
         this.manager = manager;
         InitializeComponent();
@@ -28,7 +28,8 @@ internal sealed partial class SettingsWindow : Window
         var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         Icon = Brand.Source = icon.Frames.MaxBy(f => f.PixelWidth);
         Foot.Text = $"v{version}   ·   Windows";
-        pages = [Management(), Appearance(), new StackPanel(), ArchivePage(), TrashPage(), ShortcutsPage(), LanguagePage(), About()];
+        pages = [Management(), Appearance(), new StackPanel(), ArchivePage(), TrashPage(), ShortcutsPage(),
+            SystemPage(startup ?? StartupShortcut.Current()), LanguagePage(), About()];
         Nav.SelectionChanged += (_, _) =>
         {
             StopRecording();

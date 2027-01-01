@@ -135,7 +135,7 @@ class Program
 
     static void CheckSettings(SettingsWindow settings, WindowManager manager)
     {
-        Require(settings.Nav.Items.Count == 8, "settings navigation");
+        Require(settings.Nav.Items.Count == 9, "settings navigation");
         for (int i = 0; i < settings.Nav.Items.Count; i++)
         {
             settings.Nav.SelectedIndex = i;
@@ -353,6 +353,53 @@ class Program
         foreach (var window in Application.Current.Windows.OfType<StickerWindow>().ToArray()) window.Close();
     }
 
+    static void CheckStartup(string root)
+    {
+        var folder = Path.Combine(root, "测试 Login Items");
+        var exe = Path.Combine(root, "Tiny Note 测试.exe");
+        File.WriteAllText(exe, "");
+        var link = new StartupShortcut(folder, exe);
+        using var store = new Store(Path.Combine(root, "StartupTests"));
+        var sticker = new Sticker { Name = "Test" };
+        store.Save(sticker);
+        store.Write("layouts", sticker.Id, new Layout(50, 50, 301, 221, true));
+        using var owner = new WindowManager(store);
+        owner.Start(trayOnly: true);
+        Require(!owner.AnyVisible && store.Position(sticker.Id)!.Visible, "tray-only keeps saved visibility");
+        var settings = new SettingsWindow(owner, link);
+        settings.Show();
+        settings.Nav.SelectedIndex = 6;
+        Pump();
+        var toggle = Controls<CheckBox>(settings.Body).Single();
+        var behavior = Controls<ComboBox>(settings.Body).Single();
+        Require(link.Read() == StartupMode.Off && toggle.IsChecked == false && !behavior.IsEnabled, "startup disabled by default");
+        void SetEnabled(bool value)
+        {
+            toggle.IsChecked = value;
+            toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Pump();
+        }
+        SetEnabled(true);
+        Require(link.Read() == StartupMode.Restore && behavior.IsEnabled, "startup shortcut with spaces and Unicode");
+        behavior.SelectedIndex = 1;
+        Pump();
+        Require(new StartupShortcut(folder, exe).Read() == StartupMode.TrayOnly, "tray mode saved to shortcut");
+        var other = new StartupShortcut(folder, Path.Combine(root, "Other.exe"));
+        Require(other.Read() == StartupMode.OtherCopy, "portable copy detected");
+        try { other.Set(StartupMode.Restore); throw new Exception("unexpected replacement"); }
+        catch (IOException) { Require(link.Read() == StartupMode.TrayOnly, "protect other copy"); }
+        behavior.SelectedIndex = 0;
+        Require(link.Read() == StartupMode.Restore, "restore mode removes tray argument");
+        SetEnabled(false);
+        Require(link.Read() == StartupMode.Off && !Directory.EnumerateFiles(folder).Any(), "disable removes only test shortcut");
+        settings.Close();
+        using var normal = new WindowManager(store);
+        normal.Start();
+        Pump();
+        Require(normal.AnyVisible, "manual launch after tray-only restores stickers");
+        foreach (var w in Application.Current.Windows.OfType<StickerWindow>().ToArray()) w.Close();
+    }
+
     static void CheckLanguages(App app, string root)
     {
         SettingsWindow Settings() => app.Windows.OfType<SettingsWindow>().Single();
@@ -422,6 +469,7 @@ class Program
             CheckGroupMenus(app);
             foreach (Window window in app.Windows.Cast<Window>().ToList()) window.Close();
             CheckGroups(scratch.FullName);
+            CheckStartup(scratch.FullName);
             var now = DateTimeOffset.UtcNow;
             var task = new TodoItem();
             var todo = new Sticker { Kind = Kind.Todo, Tasks = [task] };

@@ -66,7 +66,7 @@ sealed class WindowManager(Store store) : IDisposable
         }
     }
     public static string Label(Kind k) => k switch { Kind.Note => Tr("kind.note"), Kind.Board => Tr("kind.board"), _ => Tr("kind.todo") };
-    public void Start()
+    public void Start(bool trayOnly = false)
     {
         _ = Hotkeys;
         groups = groups with { Selected = CurrentGroup.Id };
@@ -74,10 +74,13 @@ sealed class WindowManager(Store store) : IDisposable
         Trash.AddRange(Notes.Where(n => n.DeletedAt != null));
         Notes.RemoveAll(n => n.DeletedAt != null);
         var firstRun = !store.Load<bool>("initialized").Any();
-        if (firstRun && Notes.Count == 0 && Trash.Count == 0) Create(Kind.Note);
-        if (firstRun) store.Write("initialized", Guid.Empty, true);
+        if (firstRun && !trayOnly)
+        {
+            if (Notes.Count == 0 && Trash.Count == 0) Create(Kind.Note);
+            store.Write("initialized", Guid.Empty, true);
+        }
         Check();
-        RestoreCurrentGroup();
+        if (!trayOnly) RestoreCurrentGroup();
     }
     void RestoreCurrentGroup()
     {

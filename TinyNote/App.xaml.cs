@@ -102,7 +102,7 @@ public partial class App : Application
             visibility.Text = manager.AnyVisible ? Tr("tray.hide") : Tr("tray.show");
             RefreshGroups();
         };
-        manager.Start();
+        manager.Start(e.Args.Contains(StartupShortcut.TrayArgument, StringComparer.OrdinalIgnoreCase));
         timer = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) => manager.Check(), Dispatcher);
         SystemEvents.PowerModeChanged += OnPower;
     }
