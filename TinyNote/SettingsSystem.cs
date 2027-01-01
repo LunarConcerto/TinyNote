@@ -90,5 +90,5 @@ internal sealed partial class SettingsWindow
 
     static bool IsStartupError(Exception error) => error is IOException or UnauthorizedAccessException
         or System.Runtime.InteropServices.COMException or System.Security.SecurityException
-        or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException;
+        or ArgumentException;
 }
