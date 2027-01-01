@@ -1,4 +1,5 @@
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using static TinyNote.Ui;
 
 namespace TinyNote;
@@ -107,8 +108,17 @@ sealed partial class StickerWindow : Window
         PreviewMouseMove += MovePointer;
         PreviewKeyDown += StickerKeyDown;
         PreviewMouseWheel += ZoomWheel;
-        Activated += (_, _) => FocusSticker();
-        Deactivated += (_, _) => { if (!dialog && IsLoaded) Edit(false); };
+        Activated += (_, _) =>
+        {
+            ComponentDispatcher.ThreadFilterMessage += FilterDelete;
+            FocusSticker();
+        };
+        Deactivated += (_, _) =>
+        {
+            ComponentDispatcher.ThreadFilterMessage -= FilterDelete;
+            if (!dialog && IsLoaded) Edit(false);
+        };
+        Closed += (_, _) => ComponentDispatcher.ThreadFilterMessage -= FilterDelete;
         debounce.Tick += (_, _) => Flush();
         Loaded += (_, _) => { loaded = true; FocusSticker(); Flush(); };
         LocationChanged += (_, _) => Schedule();

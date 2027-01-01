@@ -85,6 +85,34 @@ class Program
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern nint SendMessage(nint hwnd, int msg, nint wparam, nint lparam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PostMessage(nint hwnd, int msg, nint wparam, nint lparam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint GetWindow(nint hwnd, uint command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint GetDlgItem(nint hwnd, int id);
+
+    static void CheckFirstDelete(StickerWindow window)
+    {
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        var observer = System.Threading.Tasks.Task.Run(() =>
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                var popup = GetWindow(hwnd, 6); // GW_ENABLEDPOPUP
+                if (popup != 0 && popup != hwnd && GetWindow(popup, 4) == hwnd &&
+                    GetDlgItem(popup, 6) != 0 && GetDlgItem(popup, 7) != 0)
+                    return PostMessage(popup, 0x111, 7, 0); // Cancel this test window's confirmation with No.
+                System.Threading.Thread.Sleep(10);
+            }
+            return false;
+        });
+        PostMessage(hwnd, 0x100, 0x2E, 0x01530001);
+        PostMessage(hwnd, 0x101, 0x2E, unchecked((int)0xC1530001));
+        while (!observer.IsCompleted) { Pump(); System.Threading.Thread.Sleep(10); }
+        Pump();
+        Require(observer.Result && window.IsVisible, "first queued Delete opens confirmation and No preserves edited sticker");
+    }
 
     static void CheckHotkeys(string root)
     {
@@ -302,6 +330,27 @@ class Program
         }
         var initial = Lines();
         Require(initial.Length >= 5, "visible ruled lines");
+        editor.AppendText("123\r\n1244\r\n\r\n123");
+        Lines();
+        Edit(window, false);
+        window.Activate();
+        Pump();
+        // Measure the ink in the second row, excluding the rules behind the editor.
+        var shot = new RenderTargetBitmap(100, 80, 96, 96, PixelFormats.Pbgra32);
+        shot.Render(editor);
+        var pixels = new byte[100 * 80 * 4];
+        shot.CopyPixels(pixels, 400, 0);
+        var inkRows = Enumerable.Range(30, 24)
+            .Where(y => Enumerable.Range(0, 90).Any(x => pixels[(y * 100 + x) * 4 + 3] > 100)).ToArray();
+        var inkCenter = (inkRows.First() + inkRows.Last() + 1) / 2d;
+        var rowCenter = (initial[0] + initial[1]) / 2;
+        Require(Math.Abs(inkCenter - rowCenter) <= 2, $"centered digits ({inkCenter} vs {rowCenter})");
+        Keyboard.ClearFocus();
+        Require(window.IsActive && !window.IsKeyboardFocusWithin, "active sticker without a focused editor");
+        CheckFirstDelete(window);
+        Edit(window, true);
+        editor.SelectAll();
+        editor.Selection.Text = "";
         foreach (var input in new[] { "这是一行文字", "\r\n123451", "\r\n124", "\r\n123", "1", "2", "3", "3", "Abc", "\r\n", new string('W', 33) })
         {
             editor.AppendText(input);

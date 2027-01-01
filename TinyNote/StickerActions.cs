@@ -1,4 +1,5 @@
 using System.Windows.Media.Effects;
+using System.Windows.Interop;
 using static TinyNote.Ui;
 
 namespace TinyNote;
@@ -17,6 +18,22 @@ sealed partial class StickerWindow
             ShadowDepth = 0, BlurRadius = 10, Opacity = .95, Color = Color.FromRgb(31, 119, 255)
         }
     };
+
+    // An activated sticker can have no WPF keyboard target while focus is
+    // transferring from another window. Handle plain Delete before WPF/IME routing.
+    void FilterDelete(ref MSG message, ref bool handled)
+    {
+        const int keyDown = 0x0100, delete = 0x2E;
+        if (handled || message.message != keyDown || message.wParam != delete ||
+            !IsActive || !IsEnabled || editing || dialog || ContextMenu.IsOpen ||
+            message.hwnd != new WindowInteropHelper(this).Handle ||
+            Keyboard.Modifiers != ModifierKeys.None ||
+            manager.Hotkeys.Binding(Shortcut.Delete) != new KeyChord(ModifierKeys.None, Key.Delete)) return;
+
+        handled = true;
+        // Bit 30 distinguishes a held key from the first keydown.
+        if ((message.lParam.ToInt64() & (1L << 30)) == 0) DeleteSticker();
+    }
 
     void StickerKeyDown(object sender, KeyEventArgs e)
     {

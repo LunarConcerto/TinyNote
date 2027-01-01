@@ -19,7 +19,10 @@ sealed class NoteRules : FrameworkElement
         // Keep the paper independent of glyph metrics and transient text layout.
         double step = editor.Document.LineHeight;
         if (!double.IsFinite(step) || step <= 0) return;
-        double first = editor.Document.PagePadding.Top + step - editor.VerticalOffset;
+        // FlowDocument puts extra line spacing below the font's line box.
+        // Split it between the rows without sampling any typed characters.
+        double textHeight = Math.Min(step, editor.FontSize * editor.FontFamily.LineSpacing);
+        double first = editor.Document.PagePadding.Top + (textHeight + step) / 2 - editor.VerticalOffset;
         if (first <= 0) first = first % step + step;
         for (double y = first; y < ActualHeight; y += step)
         {
