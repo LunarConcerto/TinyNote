@@ -283,6 +283,55 @@ class Program
         Require(app.Windows.OfType<StickerWindow>().Count() == 4, "return to default group");
     }
 
+    static void CheckRuledPaper(string root)
+    {
+        using var store = new Store(Path.Combine(root, "Rules"));
+        using var owner = new WindowManager(store);
+        owner.Start();
+        Pump();
+        var window = Application.Current.Windows.OfType<StickerWindow>().Single();
+        Edit(window, true);
+        var editor = Get<RichTextBox>(window, "editor");
+        var rules = Get<NoteRules>(window, "rules");
+        double[] Lines()
+        {
+            window.UpdateLayout();
+            Pump();
+            return VisualTreeHelper.GetDrawing(rules).Children.OfType<GeometryDrawing>()
+                .Select(d => d.Geometry.Bounds.Top).ToArray();
+        }
+        var initial = Lines();
+        Require(initial.Length >= 5, "visible ruled lines");
+        foreach (var input in new[] { "这是一行文字", "\r\n123451", "\r\n124", "\r\n123", "1", "2", "3", "3", "Abc", "\r\n", new string('W', 33) })
+        {
+            editor.AppendText(input);
+            var drawn = Lines();
+            Require(drawn.SequenceEqual(initial), $"stable lines after typing {input.Trim()}");
+        }
+        editor.SelectAll();
+        editor.Selection.Text = "";
+        Require(Lines().SequenceEqual(initial), "deleting all text leaves rules in place");
+        var image = new Image { Width = 100, Height = 81 };
+        var inline = new InlineUIContainer(image, editor.CaretPosition);
+        editor.CaretPosition = inline.ElementEnd;
+        editor.CaretPosition.InsertTextInRun("图片后面的文字");
+        Require(Lines().SequenceEqual(initial), "tall image and adjacent text leave rules in place");
+        MenuAction(window, "锁定行高");
+        var locked = Lines();
+        Require(locked[1] - locked[0] == 30, "locked line spacing");
+        editor.AppendText("中英混排 123");
+        Require(Lines().SequenceEqual(locked), "typing with locked height");
+        editor.AppendText(string.Concat(Enumerable.Repeat("\r\n123", 24)));
+        editor.UpdateLayout();
+        editor.ScrollToVerticalOffset(37);
+        var scrolled = Lines();
+        Require(editor.VerticalOffset > 0 && Math.Abs(scrolled[0] + editor.VerticalOffset - locked[0] - 30) < 1,
+            "rules follow vertical scroll");
+        editor.ScrollToHome();
+        Require(Lines().SequenceEqual(locked), "scroll home restores paper");
+        window.Close();
+    }
+
     static void CheckGroups(string root)
     {
         using var store = new Store(Path.Combine(root, "Groups"));
@@ -470,6 +519,7 @@ class Program
             foreach (Window window in app.Windows.Cast<Window>().ToList()) window.Close();
             CheckGroups(scratch.FullName);
             CheckStartup(scratch.FullName);
+            CheckRuledPaper(scratch.FullName);
             var now = DateTimeOffset.UtcNow;
             var task = new TodoItem();
             var todo = new Sticker { Kind = Kind.Todo, Tasks = [task] };

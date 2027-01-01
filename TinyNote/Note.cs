@@ -37,8 +37,11 @@ sealed partial class StickerWindow
         }
         if (doc.Blocks.Count == 0) doc.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
         editor.Document = doc;
-        editor.TextChanged += (_, _) => { rules.InvalidateVisual(); Changed(); };
-        editor.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) => rules.InvalidateVisual()));
+        editor.TextChanged += (_, _) => Changed();
+        editor.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+        {
+            if (e.VerticalChange != 0) rules.InvalidateVisual();
+        }));
         DataObject.AddPastingHandler(editor, (_, e) =>
         {
             if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } image)
