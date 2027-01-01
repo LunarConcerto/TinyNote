@@ -98,16 +98,19 @@ sealed partial class StickerWindow : Window
         surface.Children.Add(hint);
 
         surface.Background = Brushes.Transparent;
+        surface.Focusable = true;
+        surface.FocusVisualStyle = null;
+        if (note.Kind != Kind.Todo) InitPictures();
         PreviewMouseLeftButtonDown += (_, _) => FinishZoom();
         PreviewMouseLeftButtonDown += Down;
         PreviewMouseLeftButtonUp += (_, _) => start = null;
         PreviewMouseMove += MovePointer;
         PreviewKeyDown += StickerKeyDown;
         PreviewMouseWheel += ZoomWheel;
-        Activated += (_, _) => { if (!editing) Focus(); };
+        Activated += (_, _) => FocusSticker();
         Deactivated += (_, _) => { if (!dialog && IsLoaded) Edit(false); };
         debounce.Tick += (_, _) => Flush();
-        Loaded += (_, _) => { loaded = true; Flush(); };
+        Loaded += (_, _) => { loaded = true; FocusSticker(); Flush(); };
         LocationChanged += (_, _) => Schedule();
         SizeChanged += (_, _) => Schedule();
         Closing += (_, _) => { FinishZoom(); Flush(); loaded = false; };
@@ -335,6 +338,13 @@ sealed partial class StickerWindow : Window
         });
     }
 
+    void FocusSticker()
+    {
+        // A Window is a focus scope and can restore its last editor instead of
+        // taking keyboard focus. Give browsing commands a concrete input target.
+        if (IsActive && !editing && !ContextMenu.IsOpen) Keyboard.Focus(surface);
+    }
+
     void Down(object sender, MouseButtonEventArgs e)
     {
         if (editing && note.Kind == Kind.Board) DiscardEmptyText(e.OriginalSource as DependencyObject);
@@ -352,7 +362,7 @@ sealed partial class StickerWindow : Window
             if (note.Kind == Kind.Note && editor.GetPositionFromPoint(position, true) is { } caret)
                 editor.CaretPosition = caret;
         }
-        else { Focus(); start = e.GetPosition(this); }
+        else { FocusSticker(); start = e.GetPosition(this); }
     }
     void MovePointer(object sender, MouseEventArgs e)
     {
@@ -365,6 +375,7 @@ sealed partial class StickerWindow : Window
     void Edit(bool value)
     {
         if (editing == value) return;
+        ResetPictures();
         model.SetEditing(value);
 
         if (note.Kind == Kind.Note)
@@ -388,7 +399,7 @@ sealed partial class StickerWindow : Window
         hint.Visibility = !value && Empty() ? Visibility.Visible : Visibility.Collapsed;
         if (!value)
         {
-            if (IsActive) Focus();
+            FocusSticker();
             Flush();
         }
     }

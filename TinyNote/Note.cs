@@ -31,7 +31,7 @@ sealed partial class StickerWindow
         {
             var p = new Paragraph { Margin = new Thickness(0) };
             foreach (var part in paragraph)
-                if (part.Image is Guid id) p.Inlines.Add(new InlineUIContainer(NoteImage(id)));
+                if (part.Image is Guid id) p.Inlines.Add(new InlineUIContainer(NoteImage(id, part.Width, part.Height)));
                 else p.Inlines.Add(new Run(part.Text));
             doc.Blocks.Add(p);
         }
@@ -90,10 +90,16 @@ sealed partial class StickerWindow
         { MessageBox.Show(this, Tr("image.error") + e.Message); }
         finally { dialog = false; }
     }
-    Image NoteImage(Guid id)
+    Image NoteImage(Guid id, double? width = null, double? height = null)
     {
         var image = Store.Image(id);
-        image.MaxWidth = 220; image.MaxHeight = 180;
+        if (width > 0 && height > 0)
+        {
+            image.Width = width.Value;
+            image.Height = height.Value;
+        }
+        else FitImage(image, 220, 180);
+        image.Stretch = Stretch.Fill;
         return image;
     }
     void InsertImage(Guid id)
@@ -113,7 +119,9 @@ sealed partial class StickerWindow
             {
                 case Run run: yield return new(run.Text); break;
                 case LineBreak: yield return new("\n"); break;
-                case InlineUIContainer { Child: Image { Tag: Guid id } }: yield return new("", id); break;
+                case InlineUIContainer { Child: Image { Tag: Guid id } image }:
+                    yield return new("", id, image.Width, image.Height);
+                    break;
                 case Span span:
                     foreach (var part in ReadParts(span.Inlines)) yield return part;
                     break;

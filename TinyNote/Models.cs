@@ -19,8 +19,8 @@ public sealed class TodoItem
     public DateTimeOffset? Archived { get; set; }
 }
 
-public sealed record InlinePart(string Text, Guid? Image = null);
-public sealed record BoardObject(double X, double Y, double Width, double Height, string Text, Guid? Image);
+public sealed record InlinePart(string Text, Guid? Image = null, double? Width = null, double? Height = null);
+public sealed record BoardObject(double X, double Y, double Width, double Height, string Text, Guid? Image, bool Sized = false);
 public sealed record Layout(double X, double Y, double Width, double Height, bool Visible, double Zoom = 1);
 
 public sealed record StickerGroup(Guid Id, string Name)

@@ -32,6 +32,12 @@ sealed partial class StickerWindow
         Action action;
         if (editing)
         {
+            if (selectedPicture != null && e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) DeletePicture();
+                return;
+            }
             if (!keys.Matches(Shortcut.Finish, e)) return;
             action = () => Edit(false);
         }
@@ -95,9 +101,10 @@ sealed partial class StickerWindow
                 if (note.Kind == Kind.Note) InitNote();
                 else InitBoard();
                 surface.Children.Add(hint);
+                surface.Children.Add(pictureFrame);
             }
             hint.Visibility = Empty() ? Visibility.Visible : Visibility.Collapsed;
-            Focus();
+            FocusSticker();
         }
         finally { reloading = false; }
     }

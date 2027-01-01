@@ -50,6 +50,7 @@ internal sealed partial class SettingsWindow
         Reference(Tr("keys.text"), (Tr("keys.cut"), "Ctrl + X"), (Tr("keys.copy"), "Ctrl + C"), (Tr("keys.paste"), "Ctrl + V"),
             (Tr("keys.all"), "Ctrl + A"), (Tr("keys.undo"), "Ctrl + Z"), (Tr("keys.redo"), "Ctrl + Y"), (Tr("keys.line"), "Enter"));
         Reference(Tr("keys.board"), (Tr("keys.removeSelection"), "Delete"), (Tr("keys.clipboard"), "Ctrl + X / C / V"), (Tr("keys.all"), "Ctrl + A"));
+        Reference(Tr("keys.pictures"), (Tr("keys.imageRatio"), Tr("keys.ctrlDrag")), (Tr("keys.imageDelete"), "Delete"));
         Reference(Tr("keys.dialogs"), (Tr("keys.accept"), "Enter"), (Tr("keys.cancel"), "Esc"));
         PreviewKeyDown += CaptureKey;
         return page;

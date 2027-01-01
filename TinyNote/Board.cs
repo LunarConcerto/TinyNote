@@ -44,6 +44,7 @@ sealed partial class StickerWindow
     }
     void Choose(Tool mode)
     {
+        ResetPictures();
         if (mode != Tool.Text) DiscardEmptyText();
         tool = mode;
         board.EditingMode = mode switch
@@ -99,8 +100,12 @@ sealed partial class StickerWindow
         FrameworkElement element;
         if (obj.Image is Guid id)
         {
-            element = Store.Image(id);
-            element.Height = obj.Height;
+            var image = Store.Image(id);
+            image.Width = obj.Width;
+            image.Height = obj.Height;
+            if (!obj.Sized) FitImage(image, obj.Width, obj.Height);
+            image.Stretch = Stretch.Fill;
+            element = image;
         }
         else
         {
@@ -110,6 +115,7 @@ sealed partial class StickerWindow
             box.MinHeight = 46;
             box.FontSize = 17; box.TextWrapping = TextWrapping.Wrap; box.AcceptsReturn = true;
             box.TextChanged += (_, _) => Changed();
+            box.Width = obj.Width;
             box.LostKeyboardFocus += (_, _) =>
             {
                 if (string.IsNullOrWhiteSpace(box.Text) && board.Children.Contains(box))
@@ -117,7 +123,6 @@ sealed partial class StickerWindow
             };
             element = box;
         }
-        element.Width = obj.Width;
         InkCanvas.SetLeft(element, obj.X); InkCanvas.SetTop(element, obj.Y);
         board.Children.Add(element);
         return element;
@@ -131,6 +136,6 @@ sealed partial class StickerWindow
             .Where(e => e is not TextBox box || !string.IsNullOrWhiteSpace(box.Text))
             .Select(e => new BoardObject(
             InkCanvas.GetLeft(e), InkCanvas.GetTop(e), e.Width, e is TextBox ? e.MinHeight : e.Height,
-            (e as TextBox)?.Text ?? "", e.Tag as Guid?)).ToList();
+            (e as TextBox)?.Text ?? "", e.Tag as Guid?, e is Image)).ToList();
     }
 }

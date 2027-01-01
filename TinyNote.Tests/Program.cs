@@ -546,6 +546,38 @@ class Program
             board.AddObject(new BoardObject(12, 20, 145, 46, "   ", null));
             Edit(board, false);
             Require(canvas.Children.Count == 0, "discard blank board text on exit");
+            MenuAction(board, "图片");
+            var pictureId = store.Import(bitmap);
+            var picture = (Image)board.AddObject(new BoardObject(200, 80, 100, 100, "", pictureId));
+            board.UpdateLayout();
+            board.HoverPicture(new Point(240, 120));
+            Require(Get<Image>(board, "hoveredPicture") == picture, "hover behind canvas selection adorner");
+            Require(board.BeginPictureDrag(new Point(240, 120)), "select board image");
+            board.DragPicture(new Point(260, 130), false);
+            board.EndPictureDrag(true);
+            Require(InkCanvas.GetLeft(picture) == 220 && InkCanvas.GetTop(picture) == 90, "move board image");
+            Require(board.BeginPictureDrag(new Point(320, 140)), "hit right edge");
+            board.DragPicture(new Point(340, 140), false);
+            board.EndPictureDrag(true);
+            Require(picture.Width == 120 && picture.Height == 100, "free board resize");
+            board.BeginPictureDrag(new Point(340, 140));
+            board.DragPicture(new Point(400, 140), true);
+            board.EndPictureDrag(true);
+            Require(picture.Width == 180 && picture.Height == 150 && InkCanvas.GetTop(picture) == 65,
+                "Ctrl edge resize keeps aspect and opposite midpoint");
+            var corner = PictureFrame.Resize(new Rect(60, 50, 120, 80), -1, -1, new Vector(-30, -20), true);
+            Require(corner == new Rect(30, 30, 150, 100), "proportional top left corner");
+            var secondPicture = board.AddObject(new BoardObject(20, 30, 100, 100, "", pictureId));
+            board.UpdateLayout();
+            board.HoverPicture(new Point(40, 55));
+            board.UpdateLayout();
+            Require(Get<Image>(board, "hoveredPicture") == secondPicture, "preview another image while selected");
+            Require(board.BeginPictureDrag(new Point(40, 55)), "switch image selection");
+            board.EndPictureDrag(true);
+            Press(Get<Grid>(board, "surface"), Key.Delete);
+            Require(board.IsVisible && canvas.Children.OfType<Image>().Single() == picture, "delete image without deleting sticker");
+            Edit(board, false);
+            Require(!board.BeginPictureDrag(new Point(260, 120)), "browsing ignores image manipulation");
             Edit(board, true);
             var box = (TextBox)board.AddObject(new BoardObject(20, 25, 145, 46, "", null));
             Require(box.FontFamily.Source == "Arial" && TaskField(rows, 0).FontFamily.Source == "Arial"
@@ -578,6 +610,29 @@ class Program
             Press(note, Key.F2);
             manager.Hotkeys.Assign(Shortcut.Edit, null);
             Require(!Get<RichTextBox>(note, "editor").IsReadOnly, "enter edits");
+            note.Activate();
+            var rich = Get<RichTextBox>(note, "editor");
+            rich.ScrollToHome();
+            note.UpdateLayout();
+            var embedded = Controls<Image>(rich).Single();
+            Point At(double x, double y) => embedded.TranslatePoint(new Point(x, y), Get<Grid>(note, "surface"));
+            note.HoverPicture(At(20, 20));
+            Require(Get<Image>(note, "hoveredPicture") == embedded, "inline hover");
+            Require(note.BeginPictureDrag(At(20, 20)), "select inline image");
+            note.EndPictureDrag(true);
+            var edge = At(embedded.ActualWidth, 20);
+            note.BeginPictureDrag(edge);
+            note.DragPicture(edge - new Vector(40, 0), true);
+            note.EndPictureDrag(true);
+            Require(embedded.Width == 140 && embedded.Height == 140, "proportional note resize");
+            note.BeginPictureDrag(At(20, 20));
+            var target = rich.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward).GetCharacterRect(LogicalDirection.Backward);
+            note.DragPicture(new Point(target.X, target.Top + 4), false);
+            note.EndPictureDrag(true);
+            note.Flush();
+            var parts = manager.Notes.First().Paragraphs.SelectMany(p => p).ToList();
+            Require(parts.Count(p => p.Image == id) == 1 && parts.FindIndex(p => p.Image == id) > parts.FindIndex(p => p.Text.Contains("第一行")), "reposition inline image after text");
+            note.BeginPictureDrag(new Point(2, 2));
             Press(note, Key.Delete, false);
             Press(note, Key.Escape);
             Require(Get<RichTextBox>(note, "editor").IsReadOnly && note.IsVisible, "first escape exits edit");
@@ -610,7 +665,14 @@ class Program
             var ring = Get<Border>(fresh, "ring");
             Require(ring.IsVisible == fresh.IsActive && !ring.IsHitTestVisible, "selection tracks activation without blocking input");
             Require(!fresh.NeedsConfirmation(), "empty sticker skips confirmation");
-            Press(fresh, Key.Delete);
+            fresh.Activate();
+            Pump();
+            fresh.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            Require(Keyboard.FocusedElement == Get<Grid>(fresh, "surface"), "single click assigns keyboard focus");
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fresh).Handle;
+            SendMessage(hwnd, 0x100, 0x2E, 0x01530001); // WM_KEYDOWN, VK_DELETE, first press
+            Pump();
             Require(!fresh.IsVisible && manager.Trash.Single() == blank, "delete to bin");
             settings.Nav.SelectedIndex = 4;
             Pump();
@@ -622,6 +684,11 @@ class Program
             restored.Start(); Pump();
             Require(app.Windows.Count == 3 && Get<InkCanvas>(Find(Kind.Board), "board").Strokes.Count == 1, "restart three windows");
             var restoredBox = Get<InkCanvas>(Find(Kind.Board), "board").Children.OfType<TextBox>().Single();
+            var savedPicture = Get<InkCanvas>(Find(Kind.Board), "board").Children.OfType<Image>().Single();
+            Require(savedPicture.Width == 180 && savedPicture.Height == 150 && InkCanvas.GetLeft(savedPicture) == 220,
+                "board image dimensions and position survive restart");
+            Require(restored.Notes.Single(n => n.Kind == Kind.Note).Paragraphs.SelectMany(p => p).Single(p => p.Image == id).Width == 140,
+                "inline image dimensions survive restart");
             Require(restoredBox.FontFamily.Source == "Arial" && restored.FontFor(Kind.Note).Source == "Consolas", "font preferences survive restart");
             Require(restoredBox.ActualHeight > 80 && restoredBox.ExtentHeight <= restoredBox.ViewportHeight, "multiline board text after restart");
             var deleted = restored.Trash.Single();
