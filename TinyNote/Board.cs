@@ -21,7 +21,13 @@ sealed partial class StickerWindow
         foreach (var obj in note.Objects) AddObject(obj);
         board.Strokes.StrokesChanged += (_, _) => Changed();
         board.SelectionMoved += (_, _) => Changed();
-        board.SelectionResized += (_, _) => Changed();
+        board.SelectionResized += (_, _) =>
+        {
+            // InkCanvas writes a fixed height when a selection is resized.
+            foreach (var box in board.GetSelectedElements().OfType<TextBox>())
+                box.Height = double.NaN;
+            Changed();
+        };
         board.PreviewMouseLeftButtonDown += Begin;
         board.PreviewMouseMove += (_, e) =>
         {
@@ -77,19 +83,25 @@ sealed partial class StickerWindow
             PickImage(id => { AddObject(new(point.X, point.Y, 160, 120, "", id)); Changed(); });
         }
     }
-    FrameworkElement AddObject(BoardObject obj)
+    internal FrameworkElement AddObject(BoardObject obj)
     {
         FrameworkElement element;
-        if (obj.Image is Guid id) element = Store.Image(id);
+        if (obj.Image is Guid id)
+        {
+            element = Store.Image(id);
+            element.Height = obj.Height;
+        }
         else
         {
             var box = Field(obj.Text);
             box.ContextMenu = ContextMenu;
+            box.VerticalContentAlignment = VerticalAlignment.Top;
+            box.MinHeight = 46;
             box.FontSize = 17; box.TextWrapping = TextWrapping.Wrap; box.AcceptsReturn = true;
             box.TextChanged += (_, _) => Changed();
             element = box;
         }
-        element.Width = obj.Width; element.Height = obj.Height;
+        element.Width = obj.Width;
         InkCanvas.SetLeft(element, obj.X); InkCanvas.SetTop(element, obj.Y);
         board.Children.Add(element);
         return element;
@@ -100,6 +112,7 @@ sealed partial class StickerWindow
         board.Strokes.Save(data);
         note.Ink = board.Strokes.Count == 0 ? [] : data.ToArray();
         note.Objects = board.Children.Cast<FrameworkElement>().Select(e => new BoardObject(
-            InkCanvas.GetLeft(e), InkCanvas.GetTop(e), e.Width, e.Height, (e as TextBox)?.Text ?? "", e.Tag as Guid?)).ToList();
+            InkCanvas.GetLeft(e), InkCanvas.GetTop(e), e.Width, e is TextBox ? e.MinHeight : e.Height,
+            (e as TextBox)?.Text ?? "", e.Tag as Guid?)).ToList();
     }
 }

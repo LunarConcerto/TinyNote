@@ -66,6 +66,7 @@ sealed partial class StickerWindow
         tasks.Children.Clear();
         foreach (var item in note.Tasks.Where(t => t.Archived == null))
             tasks.Children.Add(TaskRow(item, tasks.Children.Count > 0));
+        tasks.Visibility = !editing && Empty() ? Visibility.Collapsed : Visibility.Visible;
         hint.Visibility = !editing && Empty() ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -92,12 +93,12 @@ sealed partial class StickerWindow
         {
             if (!editing) return;
             if (!e.IsRepeat) removedOnBackspace = false;
-            if (e.Key == Key.Enter)
+            if (manager.Hotkeys.Matches(Shortcut.AddTask, e))
             {
                 e.Handled = true;
                 InsertTask(item);
             }
-            else if (e.Key == Key.Back && Keyboard.Modifiers == ModifierKeys.None &&
+            else if (manager.Hotkeys.Matches(Shortcut.RemoveTask, e) &&
                      (field.Text.Length == 0 || removedOnBackspace))
             {
                 e.Handled = true;

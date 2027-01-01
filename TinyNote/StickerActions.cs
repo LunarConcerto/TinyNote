@@ -5,7 +5,6 @@ namespace TinyNote;
 
 sealed partial class StickerWindow
 {
-    double zoom;
     bool reloading;
 
     readonly Border ring = new()
@@ -19,56 +18,29 @@ sealed partial class StickerWindow
         }
     };
 
-    void SetScale(double value)
-    {
-        zoom = Math.Clamp(value, .5, 3);
-        MinWidth = 220 * zoom;
-        MinHeight = 140 * zoom;
-        paper.LayoutTransform = new ScaleTransform(zoom, zoom);
-        ring.CornerRadius = new CornerRadius(AllowsTransparency ? 12 * zoom : 8);
-    }
-
-    void ZoomWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (!IsActive || !IsMouseOver || moving || ContextMenu.IsOpen || Mouse.Captured != null) return;
-        e.Handled = true;
-        ZoomAt(e.GetPosition(this), e.Delta);
-    }
-
-    internal void ZoomAt(Point pivot, int delta)
-    {
-        var next = Math.Clamp(zoom + delta / 1200d, .5, 3);
-        if (next == zoom) return;
-        var factor = next / zoom;
-        var width = Width * factor;
-        var height = Height * factor;
-        SetScale(next);
-        Width = width;
-        Height = height;
-        Left += pivot.X * (1 - factor);
-        Top += pivot.Y * (1 - factor);
-        Schedule();
-    }
-
     void StickerKeyDown(object sender, KeyEventArgs e)
     {
         if (ContextMenu.IsOpen || dialog) return;
         if (e.Key == Key.System && e.SystemKey == Key.F4) hidden = true;
-        if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control && note.UndoClear != null)
+        var keys = manager.Hotkeys;
+        if (note.UndoClear != null && keys.Matches(Shortcut.UndoClear, e))
         {
             e.Handled = true;
             UndoClear();
             return;
         }
-        if (Keyboard.Modifiers != ModifierKeys.None) return;
-        if (editing && e.Key != Key.Escape) return;
-        if (e.Key is not (Key.Enter or Key.Escape or Key.Delete)) return;
+        Action action;
+        if (editing)
+        {
+            if (!keys.Matches(Shortcut.Finish, e)) return;
+            action = () => Edit(false);
+        }
+        else if (keys.Matches(Shortcut.Edit, e)) action = () => Edit(true);
+        else if (keys.Matches(Shortcut.Collapse, e)) action = CollapseSticker;
+        else if (keys.Matches(Shortcut.Delete, e)) action = DeleteSticker;
+        else return;
         e.Handled = true;
-        if (e.IsRepeat) return;
-        if (editing) Edit(false);
-        else if (e.Key == Key.Enter) Edit(true);
-        else if (e.Key == Key.Escape) CollapseSticker();
-        else DeleteSticker();
+        if (!e.IsRepeat) action();
     }
 
     internal bool NeedsConfirmation() => note.ContentEdited || (note.Kind == Kind.Todo
@@ -87,7 +59,7 @@ sealed partial class StickerWindow
     {
         Edit(false);
         Flush();
-        if (Empty()) return;
+        if (note.Kind == Kind.Todo ? tasks.Children.Count == 0 : Empty()) return;
         note.ClearedImages.UnionWith(note.Images());
         note.UndoClear = new(note.Paragraphs, note.Tasks, note.Objects, note.Ink);
         note.Paragraphs = [];

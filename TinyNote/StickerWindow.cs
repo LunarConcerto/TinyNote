@@ -58,7 +58,11 @@ sealed partial class StickerWindow : Window
         {
             Source = this, Converter = new BooleanToVisibilityConverter()
         });
-        var root = new Grid { Children = { paper, ring } };
+        var root = new Grid { Children = { new Canvas { Children = { paper } }, ring } };
+        root.SizeChanged += (_, e) =>
+        {
+            if (!applyingZoom) SizePaper(e.NewSize);
+        };
         ResizeHandles.Attach(this, root);
         Content = root;
         paper.Child = surface;
@@ -73,7 +77,7 @@ sealed partial class StickerWindow : Window
             e.Handled = true;
             if (!ContextMenu.IsOpen) ShowMenu();
         };
-        hint = Text(note.Kind switch { Kind.Board => "双击开始绘图", Kind.Todo => "双击添加待办", _ => "双击开始记录" }, 15);
+        hint = Text("双击开始编辑", 15);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         hint.Opacity = .57;
         hint.IsHitTestVisible = false;
@@ -92,6 +96,7 @@ sealed partial class StickerWindow : Window
         surface.Children.Add(hint);
 
         surface.Background = Brushes.Transparent;
+        PreviewMouseLeftButtonDown += (_, _) => FinishZoom();
         PreviewMouseLeftButtonDown += Down;
         PreviewMouseLeftButtonUp += (_, _) => start = null;
         PreviewMouseMove += MovePointer;
@@ -103,7 +108,7 @@ sealed partial class StickerWindow : Window
         Loaded += (_, _) => { loaded = true; Flush(); };
         LocationChanged += (_, _) => Schedule();
         SizeChanged += (_, _) => Schedule();
-        Closing += (_, _) => { Flush(); loaded = false; };
+        Closing += (_, _) => { FinishZoom(); Flush(); loaded = false; };
     }
     void Reopen(bool fallback)
     {
@@ -170,8 +175,9 @@ sealed partial class StickerWindow : Window
             item.IsChecked = selected;
             item.Click += (_, _) => action();
         }
+        string KeyLabel(Shortcut action) => manager.Hotkeys.Binding(action)?.ToString() ?? "";
         Add(editing ? "完成编辑" : "编辑", editing ? "\uE73E" : "\uE70F", () => Edit(!editing),
-            shortcut: editing ? "Esc" : "Enter");
+            shortcut: KeyLabel(editing ? Shortcut.Finish : Shortcut.Edit));
         Divide();
         switch (note.Kind)
         {
@@ -186,7 +192,7 @@ sealed partial class StickerWindow : Window
                     bool createOnEdit = !editing && tasks.Children.Count == 0;
                     Edit(true);
                     if (!createOnEdit) InsertTask(null);
-                });
+                }, shortcut: editing ? KeyLabel(Shortcut.AddTask) : "");
                 break;
             case Kind.Board:
                 foreach (var (name, icon, mode) in new[] { ("画笔", "\uED63", Tool.Pen), ("直线", "\uE738", Tool.Line),
@@ -243,9 +249,9 @@ sealed partial class StickerWindow : Window
         Add("设置中心…", "\uE713", manager.Settings);
         Divide();
         Add("清空", "\uE75C", ClearContent);
-        if (note.UndoClear != null) Add("撤销清空", "\uE7A7", UndoClear, shortcut: "Ctrl+Z");
-        Add("收起贴纸", "\uE74A", CollapseSticker, shortcut: editing ? "" : "Esc");
-        Add("删除贴纸", "\uE74D", DeleteSticker, shortcut: editing ? "" : "Delete");
+        if (note.UndoClear != null) Add("撤销清空", "\uE7A7", UndoClear, shortcut: KeyLabel(Shortcut.UndoClear));
+        Add("收起贴纸", "\uE74A", CollapseSticker, shortcut: editing ? "" : KeyLabel(Shortcut.Collapse));
+        Add("删除贴纸", "\uE74D", DeleteSticker, shortcut: editing ? "" : KeyLabel(Shortcut.Delete));
         menu.IsOpen = true;
     }
     internal void CollapseSticker()
@@ -370,7 +376,8 @@ sealed partial class StickerWindow : Window
     }
     bool Empty() => note.Kind switch
     {
-        Kind.Todo => !note.Tasks.Any(t => t.Archived == null),
+        Kind.Todo => !note.Tasks.Any(t => t.Archived == null && (t.Text.Length > 0 || t.Completed != null))
+            && note.Tasks.Count(t => t.Archived == null) <= 1,
         Kind.Board => board.Children.Count == 0 && board.Strokes.Count == 0,
         _ => !HasText()
     };

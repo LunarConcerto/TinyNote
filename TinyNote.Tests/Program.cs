@@ -42,6 +42,15 @@ class Program
         Console.WriteLine("PASS " + test);
     }
     static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+    static void WaitZoom(StickerWindow w)
+    {
+        for (int i = 0; i < 200 && Get<bool>(w, "animating"); i++)
+        {
+            System.Threading.Thread.Sleep(8);
+            Pump();
+        }
+        Require(!Get<bool>(w, "animating"), "zoom completes");
+    }
     static T Get<T>(StickerWindow w, string name) => (T)typeof(StickerWindow)
         .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
     static void Edit(StickerWindow w, bool value) => typeof(StickerWindow)
@@ -107,6 +116,12 @@ class Program
             Require(invoked == null && recorded == chord, "record without invoking");
         }
         using var restored = new Hotkeys(store, _ => { });
+        Require(restored.Binding(Shortcut.Edit) == restored.Binding(Shortcut.AddTask), "different contexts share Enter");
+        Require(restored.Assign(Shortcut.Delete, new KeyChord(ModifierKeys.None, Key.Enter)) != null, "reject local conflict");
+        Require(restored.Assign(Shortcut.Edit, new KeyChord(ModifierKeys.None, Key.F2)) == null, "custom local shortcut");
+        using (var reload = new Hotkeys(store, _ => { }))
+            Require(reload.Binding(Shortcut.Edit)?.Key == Key.F2 && !reload.Unavailable(Shortcut.Edit), "persist local shortcut without global registration");
+        Require(restored.Assign(Shortcut.Edit, null) == null && restored.Binding(Shortcut.Edit)?.Key == Key.Enter, "reset local shortcut");
         Require(restored.Binding(Shortcut.Note) == chord && !restored.Unavailable(Shortcut.Note), "restore binding");
         Require(restored.Assign(Shortcut.Note, null) == null && other.Assign(Shortcut.Todo, chord) == null, "clear and release binding");
     }
@@ -142,6 +157,8 @@ class Program
             }
             if (i == 4)
             {
+                var labels = Controls<TextBlock>(settings.Body).Select(t => t.Text).ToList();
+                Require(new[] { "全局热键", "贴纸浏览", "贴纸编辑", "Todo 编辑", "撤销清空", "Ctrl + C", "Backspace" }.All(labels.Contains), "shortcut groups");
                 var record = Controls<Button>(settings.Body).First();
                 record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Require(manager.Hotkeys.Recording != null, "shortcut capture started");
@@ -445,35 +462,56 @@ class Program
             var board = Find(Kind.Board); MenuAction(board, "选择");
             var canvas = Get<InkCanvas>(board, "board");
             Require(canvas.EditingMode == InkCanvasEditingMode.Select, "board tool from menu");
+            var box = (TextBox)board.AddObject(new BoardObject(20, 25, 145, 46, "", null));
+            box.Text = "第一行\r\n第二行\r\n第三行需要自动换行显示全部内容";
+            board.UpdateLayout();
+            Require(box.ActualHeight > 80 && box.ExtentHeight <= box.ViewportHeight, $"multiline height {box.ActualHeight}");
             canvas.Strokes.Add(new Stroke(new StylusPointCollection(new Point[] { new(10, 20), new(30, 40) })));
             Edit(board, false);
             Require(store.Load<Sticker>("notes").Single(s => s.Kind == Kind.Board).Ink.Length > 0, "ink save");
             MenuAction(board, "清空");
             Require(Get<InkCanvas>(board, "board").Strokes.Count == 0, "clear strokes");
+            Require(Get<TextBlock>(board, "hint").Text == "双击开始编辑", "common board hint");
             board.UndoClear();
             Require(Get<InkCanvas>(board, "board").Strokes.Count == 1, "undo strokes");
             MenuAction(tw, "清空");
             Require(rows.Children.Count == 0 && todoNote.Tasks.Single().Archived != null, "clear keeps archive");
+            Require(Get<TextBlock>(tw, "hint").Text == "双击开始编辑", "common todo hint");
             MenuAction(tw, "撤销清空");
             Require(rows.Children.Count == 2 && todoNote.Tasks.Count == 3, "restore todo list");
             note = Find(Kind.Note);
             Require(note.NeedsConfirmation(), "confirm edited note");
             MenuAction(note, "清空");
             Require(manager.Notes.First().Paragraphs.Count == 0, "clear note");
+            Require(Get<TextBlock>(note, "hint").Text == "双击开始编辑", "common note hint");
             note.UndoClear();
             Require(manager.Notes.First().Images().Single() == id, "undo image");
-            Press(note, Key.Enter);
+            manager.Hotkeys.Assign(Shortcut.Edit, new KeyChord(ModifierKeys.None, Key.F2));
+            Press(note, Key.Enter, false);
+            Press(note, Key.F2);
+            manager.Hotkeys.Assign(Shortcut.Edit, null);
             Require(!Get<RichTextBox>(note, "editor").IsReadOnly, "enter edits");
             Press(note, Key.Delete, false);
             Press(note, Key.Escape);
             Require(Get<RichTextBox>(note, "editor").IsReadOnly && note.IsVisible, "first escape exits edit");
-            note.ZoomAt(new Point(100, 50), 120);
-            Require(Math.Abs(note.Width - 403 * 1.1) < 1 && Get<Border>(note, "paper").LayoutTransform.Value.M11 == 1.1, $"scale window and paper to {note.Width}");
+            var pivot = new Point(100, 50);
+            var before = note.PointToScreen(pivot);
+            var logical = Get<Border>(note, "paper").Width;
+            var sizes = new List<double>();
+            note.SizeChanged += (_, e) => sizes.Add(e.NewSize.Width);
+            note.ZoomAt(pivot, 120);
+            note.ZoomAt(pivot, 120);
+            WaitZoom(note);
+            Require(sizes.Count > 0 && sizes.SequenceEqual(sizes.Order()) && logical == Get<Border>(note, "paper").Width, "monotonic zoom with stable logical page");
+            Require((note.PointToScreen(new Point(120, 60)) - before).Length < 1.5, "zoom pivot stable");
+            note.ZoomAt(new Point(120, 60), -120);
+            WaitZoom(note);
+            Require(Math.Abs(note.Width - 403 * 1.1) < 1 && Get<Border>(note, "paper").RenderTransform.Value.M11 == 1.1, $"scale window and paper to {note.Width}");
             Press(note, Key.Escape);
             Require(!note.IsVisible, "second escape collapses");
             manager.Open(manager.Notes.First());
             Pump();
-            Require(Get<Border>(Find(Kind.Note), "paper").LayoutTransform.Value.M11 == 1.1, "zoom restored");
+            Require(Get<Border>(Find(Kind.Note), "paper").RenderTransform.Value.M11 == 1.1, "zoom restored");
             manager.Create(Kind.Note); Pump();
             var blank = manager.Notes.Last();
             var fresh = app.Windows.OfType<StickerWindow>().Single(w => w.Title == blank.Name + " · TinyNote");
@@ -491,6 +529,8 @@ class Program
             using var restored = new WindowManager(store);
             restored.Start(); Pump();
             Require(app.Windows.Count == 3 && Get<InkCanvas>(Find(Kind.Board), "board").Strokes.Count == 1, "restart three windows");
+            var restoredBox = Get<InkCanvas>(Find(Kind.Board), "board").Children.OfType<TextBox>().Single();
+            Require(restoredBox.ActualHeight > 80 && restoredBox.ExtentHeight <= restoredBox.ViewportHeight, "multiline board text after restart");
             var deleted = restored.Trash.Single();
             Require(deleted.Id == blank.Id && !restored.Notes.Contains(deleted), "bin survives restart");
             deleted.DeletedAt = DateTimeOffset.UtcNow.AddDays(-30);
