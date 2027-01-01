@@ -16,6 +16,7 @@ sealed class Store : IDisposable
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
             CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER);
+            CREATE TABLE IF NOT EXISTS initialized(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS layouts(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sticker_groups(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS hotkeys(id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -39,6 +40,30 @@ sealed class Store : IDisposable
         return cmd.ExecuteScalar() is string data ? JsonSerializer.Deserialize<Layout>(data) : null;
     }
     public void Save(Sticker s) => Write("notes", s.Id, s);
+    public void Purge(Sticker note)
+    {
+        using var transaction = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "DELETE FROM layouts WHERE id=$id; DELETE FROM notes WHERE id=$id";
+        cmd.Parameters.AddWithValue("$id", note.Id.ToString());
+        cmd.ExecuteNonQuery();
+        transaction.Commit();
+
+        var unused = note.Images().Concat(note.ClearedImages).ToHashSet();
+        if (unused.Count == 0) return;
+        foreach (var other in Load<Sticker>("notes"))
+        {
+            unused.ExceptWith(other.Images());
+            unused.ExceptWith(other.ClearedImages);
+        }
+        foreach (var id in unused)
+        {
+            try { File.Delete(Path.Combine(assets, id + ".png")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { System.Diagnostics.Trace.WriteLine(ex); }
+        }
+    }
     public void SaveGroupMove(GroupState groups, Sticker note)
     {
         using var transaction = db.BeginTransaction();

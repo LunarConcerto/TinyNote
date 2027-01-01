@@ -63,7 +63,7 @@ class Program
         (TextBox)((DockPanel)((Border)rows.Children[index]).Child).Children[1];
 
     static void Enter(TextBox field) => Press(field, Key.Enter);
-    static void Press(TextBox field, Key input, bool handled = true)
+    static void Press(UIElement field, Key input, bool handled = true)
     {
         // Synthetic key events still read the real desktop's modifier state.
         for (int i = 0; i < 100 && Keyboard.Modifiers != ModifierKeys.None; i++)
@@ -123,8 +123,8 @@ class Program
 
     static void CheckSettings(SettingsWindow settings, WindowManager manager)
     {
-        Require(settings.Nav.Items.Count == 5, "settings navigation");
-        for (int i = 0; i < 5; i++)
+        Require(settings.Nav.Items.Count == 6, "settings navigation");
+        for (int i = 0; i < settings.Nav.Items.Count; i++)
         {
             settings.Nav.SelectedIndex = i;
             Pump();
@@ -140,7 +140,7 @@ class Program
                 Require(manager.Defaults.Opacity == .47 && manager.Notes.Select(n => n.Opacity).SequenceEqual(previous),
                     "global opacity leaves existing stickers alone");
             }
-            if (i == 3)
+            if (i == 4)
             {
                 var record = Controls<Button>(settings.Body).First();
                 record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -448,10 +448,62 @@ class Program
             canvas.Strokes.Add(new Stroke(new StylusPointCollection(new Point[] { new(10, 20), new(30, 40) })));
             Edit(board, false);
             Require(store.Load<Sticker>("notes").Single(s => s.Kind == Kind.Board).Ink.Length > 0, "ink save");
+            MenuAction(board, "清空");
+            Require(Get<InkCanvas>(board, "board").Strokes.Count == 0, "clear strokes");
+            board.UndoClear();
+            Require(Get<InkCanvas>(board, "board").Strokes.Count == 1, "undo strokes");
+            MenuAction(tw, "清空");
+            Require(rows.Children.Count == 0 && todoNote.Tasks.Single().Archived != null, "clear keeps archive");
+            MenuAction(tw, "撤销清空");
+            Require(rows.Children.Count == 2 && todoNote.Tasks.Count == 3, "restore todo list");
+            note = Find(Kind.Note);
+            Require(note.NeedsConfirmation(), "confirm edited note");
+            MenuAction(note, "清空");
+            Require(manager.Notes.First().Paragraphs.Count == 0, "clear note");
+            note.UndoClear();
+            Require(manager.Notes.First().Images().Single() == id, "undo image");
+            Press(note, Key.Enter);
+            Require(!Get<RichTextBox>(note, "editor").IsReadOnly, "enter edits");
+            Press(note, Key.Delete, false);
+            Press(note, Key.Escape);
+            Require(Get<RichTextBox>(note, "editor").IsReadOnly && note.IsVisible, "first escape exits edit");
+            note.ZoomAt(new Point(100, 50), 120);
+            Require(Math.Abs(note.Width - 403 * 1.1) < 1 && Get<Border>(note, "paper").LayoutTransform.Value.M11 == 1.1, $"scale window and paper to {note.Width}");
+            Press(note, Key.Escape);
+            Require(!note.IsVisible, "second escape collapses");
+            manager.Open(manager.Notes.First());
+            Pump();
+            Require(Get<Border>(Find(Kind.Note), "paper").LayoutTransform.Value.M11 == 1.1, "zoom restored");
+            manager.Create(Kind.Note); Pump();
+            var blank = manager.Notes.Last();
+            var fresh = app.Windows.OfType<StickerWindow>().Single(w => w.Title == blank.Name + " · TinyNote");
+            var ring = Get<Border>(fresh, "ring");
+            Require(ring.IsVisible == fresh.IsActive && !ring.IsHitTestVisible, "selection tracks activation without blocking input");
+            Require(!fresh.NeedsConfirmation(), "empty sticker skips confirmation");
+            Press(fresh, Key.Delete);
+            Require(!fresh.IsVisible && manager.Trash.Single() == blank, "delete to bin");
+            settings.Nav.SelectedIndex = 3;
+            Pump();
+            Controls<Button>(settings.Body).Single(b => Equals(b.Content, "还原")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(manager.IsOpen(blank) && manager.Trash.Count == 0, "restore from settings");
+            manager.Recycle(blank);
             foreach (Window w in app.Windows.Cast<Window>().ToList()) w.Close();
             using var restored = new WindowManager(store);
             restored.Start(); Pump();
             Require(app.Windows.Count == 3 && Get<InkCanvas>(Find(Kind.Board), "board").Strokes.Count == 1, "restart three windows");
+            var deleted = restored.Trash.Single();
+            Require(deleted.Id == blank.Id && !restored.Notes.Contains(deleted), "bin survives restart");
+            deleted.DeletedAt = DateTimeOffset.UtcNow.AddDays(-30);
+            restored.Check();
+            Require(!restored.Trash.Any() && store.Position(blank.Id) == null &&
+                !store.Load<Sticker>("notes").Any(s => s.Id == blank.Id), "expire after 30 days");
+            var recycled = restored.Notes.Single(s => s.Kind == Kind.Note);
+            restored.Recycle(recycled);
+            recycled.DeletedAt = DateTimeOffset.UtcNow.AddDays(-29);
+            restored.Check();
+            Require(restored.Trash.Contains(recycled) && store.Image(id).Source != null, "retain images before expiry");
+            restored.Purge(recycled);
+            Require(store.Image(id).Source == null, "purge unshared images");
             foreach (Window w in app.Windows.Cast<Window>().ToList()) w.Close();
             app.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "退出 TinyNote").PerformClick();
             Pump();

@@ -21,7 +21,7 @@ public sealed class TodoItem
 
 public sealed record InlinePart(string Text, Guid? Image = null);
 public sealed record BoardObject(double X, double Y, double Width, double Height, string Text, Guid? Image);
-public sealed record Layout(double X, double Y, double Width, double Height, bool Visible);
+public sealed record Layout(double X, double Y, double Width, double Height, bool Visible, double Zoom = 1);
 
 public sealed record StickerGroup(Guid Id, string Name)
 {
@@ -53,7 +53,15 @@ public sealed class Sticker : StickerAppearance
     public List<TodoItem> Tasks { get; set; } = [];
     public List<BoardObject> Objects { get; set; } = [];
     public byte[] Ink { get; set; } = [];
+    public DateTimeOffset? DeletedAt { get; set; }
+    public bool ContentEdited { get; set; }
+    public HashSet<Guid> ClearedImages { get; set; } = [];
+    public IEnumerable<Guid> Images() => Paragraphs.SelectMany(p => p).Select(p => p.Image)
+        .Concat(Objects.Select(o => o.Image)).OfType<Guid>();
+    internal ClearedContent? UndoClear { get; set; }
 }
+
+sealed record ClearedContent(List<List<InlinePart>> Paragraphs, List<TodoItem> Tasks, List<BoardObject> Objects, byte[] Ink);
 
 public static class ArchiveService
 {

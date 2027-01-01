@@ -6,7 +6,7 @@ namespace TinyNote;
 
 internal sealed partial class SettingsWindow : Window
 {
-    enum Page { Stickers, Appearance, Archive, Shortcuts, About }
+    enum Page { Stickers, Appearance, Archive, Trash, Shortcuts, About }
     readonly WindowManager manager;
     readonly StackPanel notes = new(), archive = new(), appearance = new();
     readonly ComboBox groupPicker = new() { DisplayMemberPath = nameof(StickerGroup.Name), Width = 205 };
@@ -25,7 +25,7 @@ internal sealed partial class SettingsWindow : Window
         var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         Icon = Brand.Source = icon.Frames.MaxBy(f => f.PixelWidth);
         Foot.Text = $"v{version}   ·   Windows";
-        pages = [Management(), Appearance(), ArchivePage(), ShortcutsPage(), About()];
+        pages = [Management(), Appearance(), ArchivePage(), TrashPage(), ShortcutsPage(), About()];
         Nav.SelectionChanged += (_, _) =>
         {
             StopRecording();

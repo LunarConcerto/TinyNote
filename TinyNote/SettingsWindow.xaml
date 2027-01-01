@@ -24,6 +24,7 @@
         <ListBoxItem Tag="&#xE8A5;" Content="贴纸管理"/>
         <ListBoxItem Tag="&#xE790;" Content="贴纸外观"/>
         <ListBoxItem Tag="&#xE7B8;" Content="归档记录"/>
+        <ListBoxItem Tag="&#xE74D;" Content="回收站"/>
         <ListBoxItem Tag="&#xE765;" Content="热键设置"/>
         <ListBoxItem Tag="&#xE946;" Content="关于"/>
       </ListBox>

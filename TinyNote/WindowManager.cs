@@ -4,6 +4,8 @@ sealed class WindowManager(Store store) : IDisposable
 {
     public Store Store => store;
     public List<Sticker> Notes { get; } = store.Load<Sticker>("notes").ToList();
+    public List<Sticker> Trash { get; } = [];
+    public const int RetentionDays = 30;
     public double Hours { get; private set; } = store.Load<double>("settings").DefaultIfEmpty(24).First();
     readonly Dictionary<Guid, StickerWindow> windows = [];
     GroupState groups = store.Load<GroupState>("sticker_groups").FirstOrDefault() ?? new(Guid.Empty, []);
@@ -56,9 +58,13 @@ sealed class WindowManager(Store store) : IDisposable
         _ = Hotkeys;
         groups = groups with { Selected = CurrentGroup.Id };
         foreach (var note in Notes) note.GroupId = GroupById(note.GroupId).Id;
+        Trash.AddRange(Notes.Where(n => n.DeletedAt != null));
+        Notes.RemoveAll(n => n.DeletedAt != null);
+        var firstRun = !store.Load<bool>("initialized").Any();
+        if (firstRun && Notes.Count == 0 && Trash.Count == 0) Create(Kind.Note);
+        if (firstRun) store.Write("initialized", Guid.Empty, true);
         Check();
         RestoreCurrentGroup();
-        if (Notes.Count == 0) Create(Kind.Note);
     }
     void RestoreCurrentGroup()
     {
@@ -127,7 +133,7 @@ sealed class WindowManager(Store store) : IDisposable
         {
             GroupId = groups.Selected,
             Kind = kind,
-            Name = $"{Label(kind)} {1 + Notes.Count(n => n.Kind == kind)}",
+            Name = NextName(kind),
             Color = Defaults.Color,
             Opacity = Defaults.Opacity,
             Pinned = Defaults.Pinned,
@@ -140,9 +146,51 @@ sealed class WindowManager(Store store) : IDisposable
         if (kind == Kind.Todo) windows[note.Id].BeginNewTask();
         settings?.RefreshLists();
     }
+    string NextName(Kind kind)
+    {
+        var used = Notes.Concat(Trash).Select(n => n.Name).ToHashSet();
+        int i = 1;
+        while (used.Contains($"{Label(kind)} {i}")) i++;
+        return $"{Label(kind)} {i}";
+    }
+
+    public void Recycle(Sticker note)
+    {
+        if (!Notes.Contains(note)) return;
+        windows.GetValueOrDefault(note.Id)?.Flush();
+        note.DeletedAt = DateTimeOffset.UtcNow;
+        try { store.Save(note); }
+        catch { note.DeletedAt = null; throw; }
+        Notes.Remove(note);
+        Trash.Add(note);
+        windows.GetValueOrDefault(note.Id)?.Close();
+        settings?.RefreshLists();
+    }
+
+    public void Restore(Sticker note)
+    {
+        if (!Trash.Contains(note)) return;
+        var deleted = note.DeletedAt;
+        note.DeletedAt = null;
+        try { store.Save(note); }
+        catch { note.DeletedAt = deleted; throw; }
+        Trash.Remove(note);
+        Notes.Add(note);
+        Open(note);
+        settings?.RefreshLists();
+    }
+
+    public void Purge(Sticker note)
+    {
+        if (!Trash.Contains(note)) return;
+        store.Purge(note);
+        Trash.Remove(note);
+        settings?.RefreshLists();
+    }
+
     public void Open(Sticker note, bool fallback = false)
     {
-        if (note.GroupId != groups.Selected) return;
+        if (note.DeletedAt != null || note.GroupId != groups.Selected) return;
         if (windows.TryGetValue(note.Id, out var existing)) { existing.Activate(); return; }
         var window = new StickerWindow(this, note, fallback);
         windows.Add(note.Id, window);
@@ -176,11 +224,14 @@ sealed class WindowManager(Store store) : IDisposable
     public void Check()
     {
         var now = DateTimeOffset.UtcNow;
+        foreach (var note in Trash.Where(n => n.DeletedAt <= now.AddDays(-RetentionDays)).ToArray())
+            Purge(note);
         foreach (var note in Notes)
             if (ArchiveService.Check(note, now, TimeSpan.FromHours(Hours))) TasksChanged(note);
     }
     public void TasksChanged(Sticker note)
     {
+        note.UndoClear = null;
         store.Save(note);
         windows.GetValueOrDefault(note.Id)?.RefreshTasks();
         settings?.RefreshLists();

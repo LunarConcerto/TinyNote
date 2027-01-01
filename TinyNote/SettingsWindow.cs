@@ -67,12 +67,48 @@ internal sealed partial class SettingsWindow
     public void RefreshLists()
     {
         RefreshNotes();
+        RefreshTrash();
         int index = source.SelectedIndex;
         source.Items.Clear();
         source.Items.Add("全部贴纸");
         foreach (var note in manager.Notes.Where(n => n.Kind == Kind.Todo)) source.Items.Add(note.Name);
         source.SelectedIndex = Math.Clamp(index, 0, source.Items.Count - 1);
         Filter();
+    }
+
+    readonly StackPanel trash = new();
+    StackPanel TrashPage()
+    {
+        var page = new StackPanel();
+        page.Children.Add(Label($"删除的贴纸保留 {WindowManager.RetentionDays} 天。还原后会回到原贴纸组。", 13, "#B7BCC7"));
+        page.Children.Add(Section("已删除的贴纸"));
+        page.Children.Add(Card(trash));
+        return page;
+    }
+
+    void RefreshTrash()
+    {
+        trash.Children.Clear();
+        foreach (var note in manager.Trash.OrderByDescending(n => n.DeletedAt))
+        {
+            var restore = ActionButton("还原", () => manager.Restore(note), true);
+            var purge = ActionButton("彻底删除", () =>
+            {
+                if (MessageBox.Show(this, $"彻底删除「{note.Name}」？此操作无法撤销。", "TinyNote",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    manager.Purge(note);
+            });
+            var expiry = note.DeletedAt!.Value.AddDays(WindowManager.RetentionDays).LocalDateTime;
+            trash.Children.Add(Setting(note.Name, Actions(restore, purge),
+                $"{manager.GroupById(note.GroupId).Name}  ·  {expiry:g} 到期", trash.Children.Count > 0));
+        }
+        if (trash.Children.Count == 0)
+        {
+            var empty = Label("回收站为空", 14, "#ABB0BC");
+            empty.HorizontalAlignment = HorizontalAlignment.Center;
+            empty.Margin = new Thickness(0, 36, 0, 36);
+            trash.Children.Add(empty);
+        }
     }
 
     StackPanel Appearance()

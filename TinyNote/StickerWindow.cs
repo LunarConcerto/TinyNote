@@ -32,6 +32,7 @@ sealed partial class StickerWindow : Window
         // A native resize frame can paint an active caption line even on a captionless window.
         ResizeMode = ResizeMode.NoResize;
         FocusVisualStyle = null;
+        Focusable = true;
         if (AllowsTransparency) paper.CornerRadius = new CornerRadius(12);
         else
         {
@@ -42,8 +43,8 @@ sealed partial class StickerWindow : Window
             Activated += (_, _) => Backdrop.HideBorder(this);
             Deactivated += (_, _) => Backdrop.HideBorder(this);
         }
-        MinWidth = 220; MinHeight = 140;
         var layout = Store.Position(note.Id);
+        SetScale(layout?.Zoom ?? 1);
         var work = SystemParameters.WorkArea;
         Width = layout?.Width ?? (note.Kind == Kind.Board ? 520 : 345);
         Height = layout?.Height ?? (note.Kind == Kind.Board ? 400 : 276);
@@ -51,9 +52,13 @@ sealed partial class StickerWindow : Window
         Left = layout?.X ?? work.Right - Width - 44 - offset;
         Top = layout?.Y ?? work.Top + 65 + offset;
         if (Left + Width < SystemParameters.VirtualScreenLeft + 50 || Left > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 50 ||
-            Top < SystemParameters.VirtualScreenTop || Top > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 50)
+            Top + Height < SystemParameters.VirtualScreenTop + 50 || Top > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 50)
         { Left = work.Left + 40; Top = work.Top + 40; }
-        var root = new Grid { Children = { paper } };
+        ring.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(IsActive))
+        {
+            Source = this, Converter = new BooleanToVisibilityConverter()
+        });
+        var root = new Grid { Children = { paper, ring } };
         ResizeHandles.Attach(this, root);
         Content = root;
         paper.Child = surface;
@@ -90,11 +95,9 @@ sealed partial class StickerWindow : Window
         PreviewMouseLeftButtonDown += Down;
         PreviewMouseLeftButtonUp += (_, _) => start = null;
         PreviewMouseMove += MovePointer;
-        PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape && editing) { Edit(false); e.Handled = true; }
-            if (e.Key == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt) hidden = true;
-        };
+        PreviewKeyDown += StickerKeyDown;
+        PreviewMouseWheel += ZoomWheel;
+        Activated += (_, _) => { if (!editing) Focus(); };
         Deactivated += (_, _) => { if (!dialog && IsLoaded) Edit(false); };
         debounce.Tick += (_, _) => Flush();
         Loaded += (_, _) => { loaded = true; Flush(); };
@@ -168,7 +171,7 @@ sealed partial class StickerWindow : Window
             item.Click += (_, _) => action();
         }
         Add(editing ? "完成编辑" : "编辑", editing ? "\uE73E" : "\uE70F", () => Edit(!editing),
-            shortcut: editing ? "Esc" : "双击");
+            shortcut: editing ? "Esc" : "Enter");
         Divide();
         switch (note.Kind)
         {
@@ -238,7 +241,11 @@ sealed partial class StickerWindow : Window
             move.Items.Add(destination);
         }
         Add("设置中心…", "\uE713", manager.Settings);
-        Add("收起贴纸", "\uE74A", CollapseSticker);
+        Divide();
+        Add("清空", "\uE75C", ClearContent);
+        if (note.UndoClear != null) Add("撤销清空", "\uE7A7", UndoClear, shortcut: "Ctrl+Z");
+        Add("收起贴纸", "\uE74A", CollapseSticker, shortcut: editing ? "" : "Esc");
+        Add("删除贴纸", "\uE74D", DeleteSticker, shortcut: editing ? "" : "Delete");
         menu.IsOpen = true;
     }
     internal void CollapseSticker()
@@ -321,7 +328,7 @@ sealed partial class StickerWindow : Window
             if (note.Kind == Kind.Note && editor.GetPositionFromPoint(position, true) is { } caret)
                 editor.CaretPosition = caret;
         }
-        else start = e.GetPosition(this);
+        else { Focus(); start = e.GetPosition(this); }
     }
     void MovePointer(object sender, MouseEventArgs e)
     {
@@ -355,7 +362,11 @@ sealed partial class StickerWindow : Window
         }
         if (note.Kind == Kind.Board) { board.IsHitTestVisible = value; Choose(Tool.Pen); }
         hint.Visibility = !value && Empty() ? Visibility.Visible : Visibility.Collapsed;
-        if (!value) Flush();
+        if (!value)
+        {
+            if (IsActive) Focus();
+            Flush();
+        }
     }
     bool Empty() => note.Kind switch
     {
@@ -368,7 +379,14 @@ sealed partial class StickerWindow : Window
         if (!loaded) return;
         debounce.Stop(); debounce.Start();
     }
-    void Changed() { dirty = true; Schedule(); }
+    void Changed()
+    {
+        if (!loaded || reloading) return;
+        note.ContentEdited = true;
+        note.UndoClear = null;
+        dirty = true;
+        Schedule();
+    }
     internal void Flush()
     {
         debounce.Stop();
@@ -383,7 +401,7 @@ sealed partial class StickerWindow : Window
             Store.Save(note);
             dirty = appearanceDirty = false;
         }
-        Store.Write("layouts", note.Id, new Layout(Left, Top, Width, Height, !hidden));
+        Store.Write("layouts", note.Id, new Layout(Left, Top, Width, Height, !hidden, zoom));
         if (!editing) hint.Visibility = Empty() ? Visibility.Visible : Visibility.Collapsed;
     }
 }

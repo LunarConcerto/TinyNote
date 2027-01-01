@@ -31,7 +31,7 @@ sealed partial class StickerWindow
         };
         board.PreviewMouseLeftButtonUp += (_, _) => EndLine();
         board.LostMouseCapture += (_, _) => EndLine();
-        board.PreviewKeyUp += (_, _) => Changed();
+        board.PreviewKeyUp += (_, e) => { if (editing && e.Key is Key.Delete or Key.X or Key.V) Changed(); };
         Choose(Tool.Pen);
     }
     void Choose(Tool mode)
@@ -98,7 +98,7 @@ sealed partial class StickerWindow
     {
         using var data = new MemoryStream();
         board.Strokes.Save(data);
-        note.Ink = data.ToArray();
+        note.Ink = board.Strokes.Count == 0 ? [] : data.ToArray();
         note.Objects = board.Children.Cast<FrameworkElement>().Select(e => new BoardObject(
             InkCanvas.GetLeft(e), InkCanvas.GetTop(e), e.Width, e.Height, (e as TextBox)?.Text ?? "", e.Tag as Guid?)).ToList();
     }
